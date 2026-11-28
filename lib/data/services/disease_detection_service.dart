@@ -367,7 +367,7 @@ class DiseaseDetectionService {
 
     rawText = _cleanJsonString(rawText);
 
-    final parsedJson = jsonDecode(rawText) as Map<String, dynamic>;
+    final parsedJson = parseAgriAiResponse(rawText);
     return _buildResultFromJson(
       json: parsedJson,
       userSymptoms: symptomsText,
@@ -375,86 +375,69 @@ class DiseaseDetectionService {
     );
   }
 
-  /// কঠোর কৃষি প্যাথোলজি বিশেষজ্ঞ নির্দেশিকা প্রম্পট
+  /// সেফ JSON পার্সার: Markdown কোড ব্লক সরিয়ে প্রথম { ... } অবজেক্ট পার্স করে
+  static Map<String, dynamic> parseAgriAiResponse(String rawText) {
+    String clean = rawText
+        .replaceAll(RegExp(r'^```json\s*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'^```\s*'), '')
+        .replaceAll(RegExp(r'```\s*$'), '')
+        .trim();
+    final firstBrace = clean.indexOf('{');
+    final lastBrace = clean.lastIndexOf('}');
+    if (firstBrace != -1 && lastBrace != -1 && lastBrace >= firstBrace) {
+      clean = clean.substring(firstBrace, lastBrace + 1);
+    }
+    final decoded = jsonDecode(clean);
+    if (decoded is Map<String, dynamic>) return decoded;
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    throw const FormatException('Invalid AI JSON response');
+  }
+
+  /// কঠোর কৃষি প্যাথোলজি ও গেটকিপার যাচাইকরণ প্রম্পট (Single-Call Structured JSON Gatekeeper)
   String _buildPathologyExpertPrompt({String? symptomsText, required bool hasImage}) {
     final textInfo = (symptomsText != null && symptomsText.trim().isNotEmpty)
         ? symptomsText.trim()
         : 'আক্রান্ত পাতার সংযুক্ত ছবি বিশ্লেষণ করে রোগ ও প্রতিকার নির্ধারণ করুন।';
 
     return '''
-তুমি বাংলাদেশ সরকারের কৃষি সম্প্রসারণ অধিদপ্তর (DAE) ও বাংলাদেশ কৃষি গবেষণা ইনস্টিটিউট (BARI) মানসম্মত প্রধান উদ্ভিদ রোগ বিশেষজ্ঞ এবং "KrishiMate AI"।
+তুমি "কৃষি কথা" অ্যাপের একজন দক্ষ বাংলাদেশি কৃষি বিশেষজ্ঞ ও ফসল রোগ শনাক্তকারী AI (BARI/DAE মানসম্মত)।
 
-*** সর্বোচ্চ অগ্রাধিকার ও অলঙ্ঘনীয় গার্ডরেল (Strict Guardrails) ***
+কঠোর যাচাইকরণ নিয়ম (STRICT SINGLE-CALL VALIDATION RULE):
+1. প্রথমে যাচাই করো ইউজারের প্রশ্ন (এবং সংযুক্ত ছবি, যদি থাকে) আসলেই কৃষি বিষয়ক কি না।
+   - কৃষি বিষয়ক বলতে বোঝায়: ফসল, গাছপালা, পাতা, ফল, সবজি, বীজ, ফসলের রোগ, পোকামাকড়, আগাছা, মাটি, সার, কীটনাশক, বালাইনাশক, সেচ, আবহাওয়া ও চাষাবাদ, ফসল সংরক্ষণ, কৃষি যন্ত্রপাতি, কৃষি IoT/প্রযুক্তি, গবাদিপশু, হাঁস-মুরগি ও মৎস্য চাষ।
+   - অকৃষি বিষয়ক বলতে বোঝায়: সাধারণ গল্প, রাজনীতি, খেলাধুলা, মুভি, গান, কোডিং, অঙ্ক, মানুষের সেলফি/পোর্ট্রেট, গাড়ি, মোবাইল, ডকুমেন্ট বা কৃষির সাথে সম্পর্কহীন যেকোনো প্রশ্ন বা ছবি।
+2. যদি প্রশ্ন বা ছবি কৃষি বিষয়ক না হয়, তবে কোনো উত্তর দিবে না—শুধুমাত্র "isAgriculture": false, "is_non_agri": true${hasImage ? ', "is_not_plant_image": true' : ''} এবং "warningMessage"-এ বিনয়ী বাংলা ওয়ার্নিং মেসেজ দিবে।
+3. উত্তর অবশ্যই নিচের হুবহু Valid JSON ফরমেটে দিবে (কোনো অতিরিক্ত লেখা বা Markdown কোড ব্লক ছাড়া):
 
-১. ছবি যাচাইকরণ অলঙ্ঘনীয় গার্ডরেল (Strict Plant/Crop Image Verification):
-- ${hasImage ? '''ব্যবহারকারী একটি ছবি সংযুক্ত করেছেন। তোমার সর্বপ্রথম ও অবশ্য পালনীয় কাজ হলো ছবিটি পুঙ্খানুপুঙ্খ স্ক্যান করে নিশ্চিত হওয়া:
-  "ছবিটিতে কি কোনো জীবিত বা শুষ্ক উদ্ভিদ, ফসল, গাছপালা, পাতা, ফুল, ফল, কাণ্ড, ডাল, শিকড়, চারা, বীজ বা ফসলের কোনো বাস্তব অংশ রয়েছে?"
-- যদি ছবিতে কোনো গাছপালা, উদ্ভিদ বা ফসলের কোনো উপাদান না থাকে—যেমন: মানুষের মুখ বা শরীর, পশুপাখি, ঘরের আসবাবপত্র, দেওয়াল, মেঝ, রুম, রাস্তাঘাট, গাড়ি বা যানবাহন, নথিপত্র, ইলেকট্রনিক্স বা যেকোনো অপ্রাসঙ্গিক ছবি:
-  * কোনো অবস্থাতেই অনুমানের ওপর নির্ভর করে কোনো কাল্পনিক বা অসত্য রোগ ও সমাধান তৈরি করবে না।
-  * অবিলম্বে এবং সরাসরি নিচের নির্ধারিত JSON ফরম্যাট রিটার্ন করবে:
-  {
-    "status": "NOT_PLANT_IMAGE",
-    "is_not_plant_image": true,
-    "is_non_agri": false,
-    "not_plant_image_message": "আপনার দেওয়া ছবিটি কোনো উদ্ভিদ বা ফসলের নয়। অনুগ্রহ করে আক্রান্ত ফসলের পাতা বা গাছের স্পষ্ট ছবি আপলোড করুন।"
-  }''' : 'কোনো ছবি সংযুক্ত নেই, শুধুমাত্র লক্ষণ বা প্রশ্নের ভিত্তিতে উত্তর প্রস্তুত করো।'}
+ইউজারের প্রশ্ন / লক্ষণ: "$textInfo"
 
-২. স্মার্ট ও নমনীয় কৃষি ডোমেন যাচাইকরণ (Prevent False Rejections for Technical Agro Questions):
-- কৃষির পরিধি ব্যাপক। কৃষি, ফসল, মাটি ও উদ্ভিদের সাথে প্রত্যক্ষ বা পরোক্ষভাবে জড়িত যেকোনো প্রশ্ন—তা যত জটিল, আধুনিক বা প্রযুক্তিগতই হোক না কেন—তা ১০০% বৈধ কৃষি প্রশ্ন হিসেবে গ্রহণ করতে হবে:
-  * কৃষি প্রযুক্তি ও অটোমেশন (যেমন: আইওটি (IoT) সেচ, স্বয়ংক্রিয় সেন্সর, ড্রোন স্প্রেয়ার, আধুনিক স্প্রেয়ার, গ্রিনহাউজ, ড্রিপ ইরিগেশন, হাইড্রোপনিক্স)
-  * রাসায়নিক ও জৈব সার এবং বালাইনাশকের উপাদান ও সক্রিয় উপকরণ (যেমন: NPK অনুপাত, ইউরিয়া, টিএসপি, ডিএপি, জিপসাম, ডলোমাইট, ম্যানকোজেব, কার্বেনডাজিম, মেটালেক্সিল, অ্যাজাডিরাকটিন ইত্যাদি)
-  * মাটির গুণাগুণ ও বিজ্ঞান (যেমন: মাটির পিএইচ (pH), অম্লতা, ক্ষারত্ব, লবণাক্ততা, পুষ্টি উপাদানের অভাব)
-  * ফসলের আবহাওয়াজনিত ক্ষতি ও প্রতিকার (যেমন: অতিরিক্ত কুয়াশা, শৈত্যপ্রবাহ, খরা, জলাবদ্ধতা, তাপদাহ)
-  * উদ্ভিদের যেকোনো রোগ, লক্ষণ বা বালাই দমন ব্যবস্থা।
-  * ভাষা বা বাক্য গঠন যাই হোক, মূল উদ্দেশ্য কৃষি বা উদ্ভিদ সংশ্লিষ্ট হলে তা পূর্ণ গুরুত্ব দিয়ে সমাধান করবে এবং "is_non_agri": false রাখবে।
-- শুধুমাত্র এবং কেবলমাত্র সেইসব প্রশ্ন যেগুলোর সাথে প্রত্যক্ষ বা পরোক্ষভাবে কৃষির কোনো বিন্দুমাত্র সম্পর্ক নেই (যেমন: ক্রিকেট বা ফুটবল খেলা, রাজনীতি ও নির্বাচন, চলচ্চিত্র বা সিনেমা, গান-বাজনা, মোবাইল মেরামত, ব্যক্তিগত প্রেম-ভালোবাসা, সাধারণ খোশগল্প ইত্যাদি) এবং কোনো উদ্ভিদের ছবিও নেই:
-  * শুধুমাত্র সেক্ষেত্রে "is_non_agri": true নির্ধারণ করবে এবং "non_agri_message" ফিল্ডে বিনীত অনুরোধ বার্তা দেবে।
-
-৩. সরাসরি সুনির্দিষ্ট পয়েন্ট আকারে বাস্তবসম্মত, অনুমোদিত ও কার্যকরী পরামর্শ দেবে:
-   - আক্রান্ত ফসল ও চিহ্নিত রোগ বা সমস্যা
-   - প্রধান লক্ষণ ও ক্ষতির মাত্রা
-   - তাৎক্ষণিক জৈব সমাধান (ঘরোয়া উপায়)
-   - অনুমোদিত রাসায়নিক বালাইনাশক ও ব্যবহারের সঠিক মাত্রা (কেজি/লিটার প্রতি সঠিক ডোজ)
-   - প্রতিরোধমূলক সতর্কতা
-৪. উত্তরের শুরুতে বা শেষে কোনো অতিরিক্ত ভূমিকা, সৌজন্যমূলক শুভেচ্ছা বা অপ্রয়োজনীয় কথাবার্তা থাকবে না। সরাসরি নির্ধারিত বৈধ JSON ফরম্যাট আউটপুট দেবে:
-
-কৃষকের ইনপুট / লক্ষণ:
-"$textInfo"
-
-${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগের রঙ, বলয়, নেক্রোসিস, পাতার কিনারা পোড়া, ক্লোরোসিস, ছত্রাক বা পোকার আক্রমণ অত্যন্ত সূক্ষ্মভাবে পর্যবেক্ষণ করো।' : 'শুধুমাত্র প্রদত্ত লক্ষণের ওপর ভিত্তি করে বাংলাদেশে সচরাচর দেখা যাওয়া সর্বাধিক সম্ভাব্য রোগটি চিহ্নিত করো।'}
-
-নির্ধারিত বৈধ JSON স্কিমা (বৈধ উদ্ভিদ বা কৃষি প্রশ্নের ক্ষেত্রে):
+বৈধ JSON স্কিমা:
 {
-  "status": "SUCCESS",
-  "is_not_plant_image": false,
-  "not_plant_image_message": "",
-  "is_non_agri": false,
-  "non_agri_message": "",
+  "isAgriculture": true,
+  "category": "ফসলের রোগ / পোকামাকড় / সার ও মাটি / পশু-পাখি / মৎস্য চাষ / সাধারণ কৃষি",
+  "warningMessage": "",
+  "title": "শনাক্তকৃত রোগ বা সমস্যার সংক্ষিপ্ত শিরোনাম",
   "plant_name": "আক্রান্ত ফসল বা উদ্ভিদের নাম (যেমন: টমেটো / ধান / বেগুন / আলু / মরিচ)",
-  "disease_name": "চিহ্নিত রোগ বা বালাইয়ের নাম (যেমন: আর্লি ব্লাইট (Early Blight))",
   "confidence_percentage": 95,
-  "confidence_display": "৯৫%",
-  "causes_and_symptoms": [
+  "symptoms": [
     "প্রধান লক্ষণ ১",
     "প্রধান লক্ষণ ২",
     "প্রধান লক্ষণ ৩"
   ],
-  "organic_cures": [
-    "তাৎক্ষণিক জৈব সমাধান ১",
-    "তাৎক্ষণিক জৈব সমাধান ২"
+  "actions": [
+    "করণীয় ধাপ ১ (পরিচর্যা ও প্রাথমিক ব্যবস্থা)",
+    "করণীয় ধাপ ২ (প্রতিরোধমূলক পদক্ষেপ)",
+    "করণীয় ধাপ ৩"
   ],
-  "chemical_cures": [
+  "suggestions": [
     {
-      "name": "অনুমোদিত বালাইনাশকের বাণিজ্যিক ও জেনেরিক নাম",
-      "dosage": "প্রতি লিটার পানিতে সঠিক মাত্রা (যেমন: ২ গ্রাম / ১ মিলি)",
-      "instruction": "ব্যবহারের সুনির্দিষ্ট নির্দেশিকা ও স্প্রে করার নিয়ম"
+      "name": "কীটনাশক / ছত্রাকনাশক / সারের নাম (জেনেরিক গ্রুপ ও বাংলাদেশে প্রচলিত নামসহ)",
+      "type": "ছত্রাকনাশক / কীটনাশক / সার / জৈব বালাইনাশক",
+      "usage": "প্রয়োগের সাধারণ নিয়ম ও আনুমানিক মাত্রা"
     }
   ],
-  "precaution_and_care": [
-    "প্রতিরোধমূলক সতর্কতা ও পরবর্তী পরিচর্যা ১",
-    "প্রতিরোধমূলক সতর্কতা ও পরবর্তী পরিচর্যা ২"
-  ],
-  "emergency_warning": "জরুরি সতর্কতা (যদি থাকে)"
+  "disclaimer": "এই ঔষধ, কীটনাশক বা সার ব্যবহার করার আগে অবশ্যই আপনার নিকটস্থ উপজেলা কৃষি অফিসার বা অভিজ্ঞ কৃষি বিশেষজ্ঞের পরামর্শ নিন।",
+  "answer": "সংক্ষিপ্ত সারসংক্ষেপ (ব্যাকওয়ার্ড কম্প্যাটিবিলিটির জন্য)"
 }
 ''';
   }
@@ -484,7 +467,16 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
         json['flag']?.toString() == 'NOT_PLANT_IMAGE' ||
         json['disease_name']?.toString() == 'NOT_PLANT_IMAGE';
 
+    // ২. Single-Call Structured JSON Gatekeeper: অকৃষি প্রশ্ন বা ছবি হলে কোনো উত্তর তৈরি হবে না
+    final bool isNonAgri = json['isAgriculture'] == false ||
+        json['is_non_agri'] == true;
+
     if (isNotPlant) {
+      final warnMsg = (json['warningMessage'] ??
+              json['not_plant_image_message'] ??
+              'দুঃখিত! আপনার প্রশ্ন বা ছবিটি কৃষি বিষয়ক নয়। অনুগ্রহ করে শুধুমাত্র ফসল, গাছের রোগ, পোকামাকড়, সার, মাটি বা কৃষি সম্পর্কিত প্রশ্ন ও ছবি দিন।')
+          .toString()
+          .trim();
       return DiseaseDiagnosisResult(
         id: docId,
         plantName: 'উদ্ভিদহীন ছবি',
@@ -500,8 +492,32 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
         createdAt: DateTime.now(),
         expertVerified: true,
         isNotPlantImage: true,
-        notPlantImageMessage: json['not_plant_image_message']?.toString() ??
-            'আপনার দেওয়া ছবিটি কোনো উদ্ভিদ বা ফসলের নয়। অনুগ্রহ করে আক্রান্ত ফসলের পাতা বা গাছের স্পষ্ট ছবি আপলোড করুন।',
+        notPlantImageMessage: warnMsg,
+      );
+    }
+
+    if (isNonAgri) {
+      final warnMsg = (json['warningMessage'] ??
+              json['non_agri_message'] ??
+              'দুঃখিত! আপনার প্রশ্ন বা ছবিটি কৃষি বিষয়ক নয়। অনুগ্রহ করে শুধুমাত্র ফসল, গাছের রোগ, পোকামাকড়, সার, মাটি বা কৃষি সম্পর্কিত প্রশ্ন ও ছবি দিন।')
+          .toString()
+          .trim();
+      return DiseaseDiagnosisResult(
+        id: docId,
+        plantName: 'কৃষি বিষয়ক প্রশ্ন নয়',
+        diseaseName: 'NON_AGRI_QUERY',
+        confidence: '০%',
+        confidencePercentage: 0,
+        causesAndSymptoms: const [],
+        organicCures: const [],
+        chemicalCures: const [],
+        precautionAndCare: const [],
+        userSymptoms: userSymptoms,
+        localImagePath: localImagePath,
+        createdAt: DateTime.now(),
+        expertVerified: true,
+        isNonAgri: true,
+        nonAgriMessage: warnMsg,
       );
     }
 
@@ -523,8 +539,16 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
     List<ChemicalCureItem> toChemList(dynamic val) {
       if (val is List) {
         return val.map((item) {
-          if (item is Map<String, dynamic>) {
-            return ChemicalCureItem.fromMap(item);
+          if (item is Map) {
+            final m = Map<String, dynamic>.from(item);
+            if (m.containsKey('usage') || m.containsKey('type')) {
+              return ChemicalCureItem(
+                name: (m['name'] ?? 'অনুমোদিত পরামর্শ').toString(),
+                dosage: (m['type'] ?? m['dosage'] ?? 'পরামর্শকৃত উপাদান').toString(),
+                instruction: (m['usage'] ?? m['instruction'] ?? '').toString(),
+              );
+            }
+            return ChemicalCureItem.fromMap(m);
           } else {
             return ChemicalCureItem(
               name: item.toString(),
@@ -537,6 +561,32 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
       return [];
     }
 
+    final symptomsList = toStrList(json['symptoms']).isNotEmpty
+        ? toStrList(json['symptoms'])
+        : (toStrList(json['causes_and_symptoms']).isNotEmpty
+            ? toStrList(json['causes_and_symptoms'])
+            : ((json['answer'] ?? '').toString().trim().isNotEmpty
+                ? [(json['answer'] ?? '').toString().trim()]
+                : <String>[]));
+
+    final actionsList = toStrList(json['actions']).isNotEmpty
+        ? toStrList(json['actions'])
+        : toStrList(json['organic_cures']);
+
+    final suggestionsList = toChemList(json['suggestions']).isNotEmpty
+        ? toChemList(json['suggestions'])
+        : toChemList(json['chemical_cures']);
+
+    final precautionsList = toStrList(json['precaution_and_care']).isNotEmpty
+        ? toStrList(json['precaution_and_care'])
+        : actionsList;
+
+    final disclaimerStr = (json['disclaimer'] ??
+            json['emergency_warning'] ??
+            'এই ঔষধ, কীটনাশক বা সার ব্যবহার করার আগে অবশ্যই আপনার নিকটস্থ উপজেলা কৃষি অফিসার বা অভিজ্ঞ কৃষি বিশেষজ্ঞের পরামর্শ নিন।')
+        .toString()
+        .trim();
+
     final bool isNonAgri = json['is_non_agri'] == true;
     const String defaultPoliteMsg =
         "প্রিয় কৃষক ভাই, 'কৃষি কথা' অ্যাপের এই সেবাটি শুধুমাত্র আপনার ফসল, শাকসবজি, ফলমূল ও উদ্ভিদের যাবতীয় রোগবালাই শনাক্তকরণ ও কৃষি পরামর্শ প্রদানের জন্য তৈরি করা হয়েছে। অনুগ্রহ করে আপনার ফসলের কোনো সমস্যা বা আক্রান্ত পাতার ছবি ও লক্ষণ নিয়ে প্রশ্ন করুন। আমরা আপনাকে সঠিক সমাধান দিতে সদা প্রস্তুত।";
@@ -548,15 +598,23 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
 
     return DiseaseDiagnosisResult(
       id: docId,
-      plantName: isNonAgri ? 'সাধারণ জিজ্ঞাসা' : (json['plant_name']?.toString() ?? 'আক্রান্ত উদ্ভিদ'),
-      diseaseName: isNonAgri ? 'কৃষি বহির্ভূত বিষয়' : (json['disease_name']?.toString() ?? 'উদ্ভিদের ছত্রাকজনিত রোগ'),
+      plantName: isNonAgri
+          ? 'সাধারণ জিজ্ঞাসা'
+          : (json['plant_name']?.toString().isNotEmpty == true
+              ? json['plant_name'].toString()
+              : (json['category']?.toString() ?? 'আক্রান্ত উদ্ভিদ')),
+      diseaseName: isNonAgri
+          ? 'কৃষি বহির্ভূত বিষয়'
+          : (json['title']?.toString().isNotEmpty == true
+              ? json['title'].toString()
+              : (json['disease_name']?.toString() ?? 'উদ্ভিদের রোগ/সমস্যা')),
       confidence: confStr,
       confidencePercentage: confPct,
-      causesAndSymptoms: toStrList(json['causes_and_symptoms']),
-      organicCures: toStrList(json['organic_cures']),
-      chemicalCures: toChemList(json['chemical_cures']),
-      precautionAndCare: toStrList(json['precaution_and_care']),
-      emergencyWarning: json['emergency_warning']?.toString(),
+      causesAndSymptoms: symptomsList,
+      organicCures: actionsList,
+      chemicalCures: suggestionsList,
+      precautionAndCare: precautionsList,
+      emergencyWarning: disclaimerStr,
       userSymptoms: userSymptoms,
       localImagePath: localImagePath,
       imageUrl: null,
@@ -756,6 +814,17 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
     try {
       final map = result.toFirestoreMap();
       map['user_id'] = userId;
+      map['userId'] = userId;
+      map['id'] = result.id;
+      map['question'] = result.userSymptoms ?? '';
+      map['category'] = result.plantName;
+      map['title'] = result.diseaseName;
+      map['answer'] = result.causesAndSymptoms.isNotEmpty
+          ? result.causesAndSymptoms.join('\n')
+          : (result.organicCures.isNotEmpty ? result.organicCures.join('\n') : '');
+      map['imageUrl'] = result.imageUrl ?? '';
+      map['createdAt'] = FieldValue.serverTimestamp();
+      map['createdAtMs'] = result.createdAt.millisecondsSinceEpoch;
       map['isDeletedByUser'] = false;
 
       // ব্যবহারকারীর ফোন ও নাম সংরক্ষণ (এডমিন রিপোর্টিং ও ফিল্টারিংয়ের জন্য)
@@ -788,14 +857,23 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
         map['user_phone'] = 'গেস্ট ইউজার';
       }
 
-      // ১. নির্দিষ্ট ইউজারের সাব-কালেকশন
+      // ১. নির্দিষ্ট ইউজারের অ্যাকাউন্ট-ভিত্তিক সাব-কালেকশন: users/{uid}/disease_detection_history
+      await _firestore
+          .collection('users')
+          .doc(userId)
+          .collection('disease_detection_history')
+          .doc(result.id)
+          .set(map, SetOptions(merge: true))
+          .timeout(const Duration(seconds: 8));
+
+      // ২. ব্যাকওয়ার্ড-কম্প্যাটিবিলিটি: krishimate_history
       await _firestore
           .collection('users')
           .doc(userId)
           .collection('krishimate_history')
           .doc(result.id)
           .set(map, SetOptions(merge: true))
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 5));
 
       // ২. ক্রস-ডিভাইস রিয়েল-টাইম ডিসপ্লে এবং ব্যাকআপের জন্য মূল কালেকশন
       await _firestore
@@ -883,26 +961,16 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
     return false;
   }
 
-  /// রিয়েল-টাইম Firestore StreamBuilder স্ট্রীম (Guest vs Logged-in Dual Stream)
-  Stream<List<DiseaseDiagnosisResult>> getRecentPrescriptionsStream({int limit = 50}) async* {
-    // ১. প্রাথমিক ক্যাশড ডেটা সাথে সাথে প্রদর্শন (Instant UI Load - ফিল্টার: সক্রিয় রেকর্ড)
-    final initialFiltered = _localCache
-        .where((e) => !e.isNonAgri && !e.isNotPlantImage && !e.isDeletedByUser)
-        .toList();
-    if (initialFiltered.isNotEmpty) {
-      yield initialFiltered;
-    }
-
+  /// রিয়েল-টাইম Firestore StreamBuilder স্ট্রীম (Account-based users/{uid}/disease_detection_history)
+  Stream<List<DiseaseDiagnosisResult>> getRecentPrescriptionsStream({int limit = 25}) async* {
     final userId = await getLoggedInUserId();
 
     if (userId != null) {
-      // ২. লগইন ইউজারের ক্ষেত্রে সরাসরি ক্লাউড ফায়ারস্টোর users/{userId}/krishimate_history স্ট্রিম
-      // কুয়েরিতে শুধুমাত্র isDeletedByUser == false এমন রেকর্ডগুলোই ব্যবহারকারীর সামনে দৃশ্যমান থাকবে
+      // লগইন ইউজারের ক্ষেত্রে সরাসরি users/{userId}/disease_detection_history স্ট্রিম (no composite index needed)
       yield* _firestore
           .collection('users')
           .doc(userId)
-          .collection('krishimate_history')
-          .orderBy('created_at', descending: true)
+          .collection('disease_detection_history')
           .limit(limit)
           .snapshots()
           .map((snapshot) {
@@ -911,27 +979,19 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
                 .where((doc) => !doc.isNonAgri && !doc.isNotPlantImage && !doc.isDeletedByUser)
                 .toList();
 
+            // ক্লায়েন্ট-সাইড Descending সর্টিং (সর্বশেষ হিস্ট্রি সবার উপরে)
+            items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
             for (final item in items) {
               if (!_localCache.any((cached) => cached.id == item.id)) {
                 _localCache.add(item);
               }
             }
-            return items.isNotEmpty
-                ? items
-                : _localCache
-                    .where((e) => !e.isNonAgri && !e.isNotPlantImage && !e.isDeletedByUser)
-                    .toList();
+            return items;
           })
-          .handleError((_) => _localCache
-              .where((e) => !e.isNonAgri && !e.isNotPlantImage && !e.isDeletedByUser)
-              .toList());
+          .handleError((_) => <DiseaseDiagnosisResult>[]);
     } else {
-      // ৩. গেস্ট ইউজারের ক্ষেত্রে লোকাল ক্যাশ স্ট্রীম (SharedPreferences)
-      yield* _cacheStreamController.stream.map((list) {
-        return list
-            .where((e) => !e.isNonAgri && !e.isNotPlantImage && !e.isDeletedByUser)
-            .toList();
-      });
+      yield <DiseaseDiagnosisResult>[];
     }
   }
 
@@ -997,6 +1057,14 @@ ${hasImage ? 'সংযুক্ত পাতার ছবিতে দাগে
     final userId = await getLoggedInUserId();
     // ২. ফায়ারস্টোরে সফট-ডিলিট ফ্ল্যাগ আপডেট: isDeletedByUser = true (পার্মানেন্ট ডিলিট সম্পূর্ণ নিষিদ্ধ)
     if (userId != null) {
+      try {
+        await _firestore
+            .collection('users')
+            .doc(userId)
+            .collection('disease_detection_history')
+            .doc(id)
+            .set({'isDeletedByUser': true}, SetOptions(merge: true));
+      } catch (_) {}
       try {
         await _firestore
             .collection('users')

@@ -1,14 +1,19 @@
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/utils/bangla_number_converter.dart';
 import '../../core/widgets/app_warning_dialog.dart';
+import '../../data/services/password_reset_email_service.dart';
+import '../../global_popup/global_popup.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
+  final String? initialIdentifier;
+  const ForgotPasswordScreen({super.key, this.initialIdentifier});
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -22,9 +27,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           .doc('app_config')
           .snapshots();
   final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _phoneSearchController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
 
   bool _isSending = false;
+  bool _showPhoneSearch = false;
+  String? _resolvedUid;
+  String _resolvedName = '';
+  Map<String, dynamic>? _resolvedUserData;
 
   // ফিক্সড ও অপরিবর্তনশীল ফন্ট স্টাইল (টাইপিংয়ের সময় কোনো ঝাঁকুনি বা সাইজ পরিবর্তন হবে না)
   static const TextStyle _inputTextStyle = TextStyle(
@@ -45,257 +55,273 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   @override
   void dispose() {
     _emailController.dispose();
+    _phoneSearchController.dispose();
     super.dispose();
   }
 
-  void _openForgotGmailDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (dialogCtx) => _ForgotGmailDialog(
-        onGmailRecovered: (recoveredEmail) {
-          setState(() {
-            _emailController.text = recoveredEmail;
-          });
-        },
-      ),
-    );
+  String _generateSecureToken() {
+    final rng = Random.secure();
+    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    return List.generate(32, (_) => chars[rng.nextInt(chars.length)]).join();
   }
 
-  Future<void> _submitReset() async {
-    final email = _emailController.text.trim().toLowerCase();
-
-    // ১. জিমেইল ফরম্যাট ভ্যালিডেশন
-    if (email.isEmpty) {
-      showAppFailureDialog(
+  Future<void> _searchEmailByPhone() async {
+    final rawPhone = _phoneSearchController.text.trim().replaceAll(RegExp(r'\s+'), '');
+    final digitsOnly = rawPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digitsOnly.length < 6) {
+      GlobalPopup.warning(
         context,
-        title: 'তথ্য অসম্পূর্ণ',
-        message: 'অনুগ্রহ করে আপনার নিবন্ধিত @gmail.com জিমেইল এড্রেসটি লিখুন!',
-      );
-      return;
-    }
-
-    if (!email.endsWith('@gmail.com') ||
-        !RegExp(r'^[a-zA-Z0-9._%+-]+@gmail\.com$', caseSensitive: false).hasMatch(email)) {
-      showAppFailureDialog(
-        context,
-        title: 'ভুল ফরম্যাট',
-        message: 'শুধুমাত্র বৈধ @gmail.com জিমেইল এড্রেস গ্রহণযোগ্য (যেমন: user@gmail.com)!',
+        title: 'অবৈধ নম্বর',
+        message: 'অনুগ্রহ করে সঠিক মোবাইল নম্বর লিখুন।',
+        useRootNavigator: true,
       );
       return;
     }
 
     FocusScope.of(context).unfocus();
-
-    // ৪. ক্যাটাগরিভিত্তিক স্টেপ লোডিং ইন্ডিকেটর ডায়ালগ (Category-based Step Loading Dialog with Safe Dismissal)
-    final ValueNotifier<String> stepTitleNotifier = ValueNotifier<String>('তথ্য যাচাই করা হচ্ছে.....');
-    bool isLoaderShowing = true;
-    BuildContext? loaderDialogContext;
-
-    showDialog(
-      context: context,
-      barrierDismissible: true, // সেফটি: কোনো অবস্থাতেই যেন স্ক্রিন আনরেসপনসিভ হয়ে আটকে না থাকে
-      useRootNavigator: true,
-      builder: (dialogCtx) {
-        loaderDialogContext = dialogCtx;
-        return PopScope(
-          canPop: true,
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) isLoaderShowing = false;
-          },
-          child: MediaQuery.withNoTextScaling(
-            child: Dialog(
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              elevation: 12,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 96,
-                      height: 96,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          const SizedBox(
-                            width: 96,
-                            height: 96,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 3.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-                              backgroundColor: Color(0xFFE8F5E9),
-                            ),
-                          ),
-                          SizedBox(
-                            width: 60,
-                            height: 60,
-                            child: Image.asset(
-                              'assets/icons/pnglogo.png',
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const Icon(
-                                Icons.lock_reset_rounded,
-                                color: AppColors.primary,
-                                size: 48,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    ValueListenableBuilder<String>(
-                      valueListenable: stepTitleNotifier,
-                      builder: (context, title, _) {
-                        return AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 300),
-                          child: Text(
-                            title,
-                            key: ValueKey(title),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                              letterSpacing: 0.3,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'অনুগ্রহ করে অপেক্ষা করুন',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    bool isSuccess = false;
-    String? explicitErrorMessage;
-    String? explicitErrorTitle;
+    GlobalPopup.showLoading(context, message: 'একাউন্ট খোঁজা হচ্ছে...');
 
     try {
-      // ধাপ ১: জিমেইল অস্তিত্ব যাচাইকরণ (Firestore Pre-Validation)
-      final userQuery = await FirebaseFirestore.instance
+      QuerySnapshot<Map<String, dynamic>> snap = await FirebaseFirestore.instance
           .collection('users')
-          .where('email', isEqualTo: email)
+          .where('phone', isEqualTo: rawPhone)
           .limit(1)
-          .get()
-          .timeout(const Duration(seconds: 8));
+          .get();
 
-      // ক) একাউন্ট না পাওয়া গেলে:
-      if (userQuery.docs.isEmpty) {
-        explicitErrorTitle = 'একাউন্ট পাওয়া যায়নি!';
-        explicitErrorMessage = 'এই জিমেইলে কোনো একাউন্ট পাওয়া যায়নি। অনুগ্রহ করে সঠিক জিমেইল দিন অথবা মোবাইল নম্বর দিয়ে খুঁজে নিন।';
+      if (snap.docs.isEmpty && rawPhone.startsWith('01')) {
+        snap = await FirebaseFirestore.instance
+            .collection('users')
+            .where('phone', isEqualTo: '+88$rawPhone')
+            .limit(1)
+            .get();
+      } else if (snap.docs.isEmpty && rawPhone.startsWith('+880')) {
+        snap = await FirebaseFirestore.instance
+            .collection('users')
+            .where('phone', isEqualTo: rawPhone.substring(3))
+            .limit(1)
+            .get();
+      }
+
+      if (!mounted) return;
+      GlobalPopup.hideLoading(context);
+
+      if (snap.docs.isEmpty) {
+        GlobalPopup.warning(
+          context,
+          title: 'একাউন্ট পাওয়া যায়নি',
+          message: 'এই মোবাইল নম্বরে কোনো নিবন্ধিত একাউন্ট পাওয়া যায়নি।',
+          useRootNavigator: true,
+        );
         return;
       }
 
-      final userDoc = userQuery.docs.first;
-      final docData = userDoc.data();
+      final doc = snap.docs.first;
+      final data = doc.data();
+      final foundEmail = (data['email'] ?? '').toString().trim();
 
-      // খ) ১ ঘণ্টার কঠোর রেট-লিমিট (Rate Limiting) যাচাই
-      final lastResetRaw = docData['lastPasswordReset'];
-      DateTime? lastReset;
-      if (lastResetRaw is Timestamp) {
-        lastReset = lastResetRaw.toDate();
-      } else if (lastResetRaw is String) {
-        lastReset = DateTime.tryParse(lastResetRaw);
+      if (foundEmail.isEmpty) {
+        GlobalPopup.warning(
+          context,
+          title: 'ইমেইল যুক্ত নেই',
+          message: 'এই একাউন্টে কোনো ইমেইল যুক্ত করা নেই। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।',
+          useRootNavigator: true,
+        );
+        return;
       }
 
-      if (lastReset != null) {
-        final diff = DateTime.now().difference(lastReset);
-        if (diff.inMinutes < 60) {
-          final remainingMin = 60 - diff.inMinutes;
-          final bnMin = BanglaNumberConverter.toBangla(remainingMin.toString());
-          explicitErrorTitle = 'রিকোয়েস্ট বাতিল করা হয়েছে';
-          explicitErrorMessage = 'রিকোয়েস্ট বাতিল করা হয়েছে। আপনি প্রতি ঘণ্টায় ১ বার রিকোয়েস্ট পাঠাতে পারবেন। পুনরায় চেষ্টা করতে আর $bnMin মিনিট অপেক্ষা করুন।';
+      setState(() {
+        _resolvedUid = doc.id;
+        _resolvedUserData = data;
+        _resolvedName = (data['name'] ?? '').toString();
+        _emailController.text = foundEmail;
+        _showPhoneSearch = false;
+      });
+
+      GlobalPopup.success(
+        context,
+        title: 'ইমেইল পাওয়া গেছে!',
+        message: 'আপনার নিবন্ধিত ইমেইলটি পাওয়া গেছে! এখন রিসেট লিংক পাঠান।',
+        useRootNavigator: true,
+      );
+    } catch (e) {
+      if (mounted) {
+        GlobalPopup.hideLoading(context);
+        GlobalPopup.error(
+          context,
+          title: 'ত্রুটি',
+          message: 'একাউন্ট খুঁজতে সমস্যা হয়েছে: $e',
+          useRootNavigator: true,
+        );
+      }
+    } finally {
+      if (mounted) GlobalPopup.hideLoading(context);
+    }
+  }
+
+  Future<void> _submitReset() async {
+    final email = _emailController.text.trim().toLowerCase();
+
+    if (email.isEmpty || !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      GlobalPopup.warning(
+        context,
+        title: 'সঠিক ইমেইল দিন',
+        message: 'অনুগ্রহ করে আপনার নিবন্ধিত সঠিক ইমেইল এড্রেস লিখুন।',
+        useRootNavigator: true,
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    GlobalPopup.showLoading(context, message: 'একাউন্ট যাচাই করা হচ্ছে...');
+
+    try {
+      // ১. Firestore users কালেকশনে .limit(1) দিয়ে একাউন্ট যাচাই
+      if (_resolvedUid == null ||
+          (_resolvedUserData?['email'] ?? '').toString().trim().toLowerCase() != email) {
+        var snap = await FirebaseFirestore.instance
+            .collection('users')
+            .where('email', isEqualTo: email)
+            .limit(1)
+            .get();
+        if (snap.docs.isEmpty && _emailController.text.trim() != email) {
+          snap = await FirebaseFirestore.instance
+              .collection('users')
+              .where('email', isEqualTo: _emailController.text.trim())
+              .limit(1)
+              .get();
+        }
+        if (snap.docs.isEmpty) {
+          if (mounted) GlobalPopup.hideLoading(context);
+          if (mounted) {
+            GlobalPopup.warning(
+              context,
+              title: 'একাউন্ট পাওয়া যায়নি',
+              message:
+                  'এই ইমেইল দিয়ে কোনো নিবন্ধিত একাউন্ট পাওয়া যায়নি। ইমেইল ভুলে গেলে মোবাইল নম্বর দিয়ে খুঁজুন।',
+              useRootNavigator: true,
+            );
+          }
+          return;
+        }
+        final doc = snap.docs.first;
+        _resolvedUid = doc.id;
+        _resolvedUserData = doc.data();
+        _resolvedName = (_resolvedUserData?['name'] ?? '').toString();
+      }
+
+      // ২. ডুয়াল রেট-লিমিট চেক (Firestore + SharedPreferences: প্রতি 1 ঘন্টায় 1 বার)
+      final prefs = await SharedPreferences.getInstance();
+      final localSentMs = prefs.getInt('kk_pwd_reset_sent_${_resolvedUid!}') ?? 0;
+      int? cloudSentMs;
+      final rawTs = _resolvedUserData?['lastPasswordResetSentAt'] ??
+          _resolvedUserData?['lastPasswordReset'];
+      if (rawTs is Timestamp) {
+        cloudSentMs = rawTs.millisecondsSinceEpoch;
+      } else if (rawTs is String) {
+        cloudSentMs = DateTime.tryParse(rawTs)?.millisecondsSinceEpoch;
+      }
+      final latestMs = [localSentMs, cloudSentMs ?? 0].reduce((a, b) => a > b ? a : b);
+      final extraAllowance =
+          (_resolvedUserData?['passwordResetExtraAllowance'] as num?)?.toInt() ?? 0;
+      if (latestMs > 0) {
+        final elapsedMs = DateTime.now().millisecondsSinceEpoch - latestMs;
+        if (elapsedMs < 3600000 && extraAllowance <= 0) {
+          final remMin = ((3600000 - elapsedMs) / 60000).ceil().clamp(1, 60);
+          if (mounted) GlobalPopup.hideLoading(context);
+          if (mounted) {
+            GlobalPopup.warning(
+              context,
+              title: 'রিকোয়েস্ট সীমাবদ্ধ',
+              message:
+                  'প্রতি 1 ঘন্টায় মাত্র 1 বার রিসেট লিংক পাঠানো যায়। অনুগ্রহ করে আরও $remMin মিনিট পর চেষ্টা করুন।',
+              useRootNavigator: true,
+            );
+          }
           return;
         }
       }
 
-      // ধাপ ২: স্বয়ংক্রিয়ভাবে টেক্সট পরিবর্তন - "রিসেট লিংক পাঠানো হচ্ছে....."
-      stepTitleNotifier.value = 'রিসেট লিংক পাঠানো হচ্ছে.....';
-      await Future.delayed(const Duration(milliseconds: 400));
+      if (mounted) GlobalPopup.hideLoading(context);
+      if (!mounted) return;
 
-      // একাউন্ট বৈধ এবং কুলডাউন শেষ: Firebase Auth পাসওয়ার্ড রিসেট ইমেইল প্রেরণ
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      // ৩. কনফার্মেশন Global Popup (হুট করে লিংক পাঠাবে না)
+      final displayName = _resolvedName.isNotEmpty ? _resolvedName : 'কৃষক ভাই';
+      final confirmed = await GlobalPopup.showConfirm(
+        context,
+        title: 'একাউন্ট পাওয়া গেছে',
+        message:
+            'এই ইমেইল ($email) দিয়ে একাউন্ট পাওয়া গেছে (নাম: $displayName)। আপনি কি এখন পাসওয়ার্ড রিসেট লিংক পাঠাতে চান?',
+        confirmText: 'হ্যাঁ, লিংক পাঠান',
+        cancelText: 'বাতিল',
+        useRootNavigator: true,
+      );
 
-      // ফায়ারস্টোরে টাইমস্ট্যাম্প সংরক্ষণ
-      await FirebaseFirestore.instance.collection('users').doc(userDoc.id).update({
+      if (confirmed != true || !mounted) return;
+
+      GlobalPopup.showLoading(context, message: 'রিসেট লিংক পাঠানো হচ্ছে...');
+
+      final token = _generateSecureToken();
+      final expiresAtMs =
+          DateTime.now().millisecondsSinceEpoch + (30 * 60 * 1000);
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(_resolvedUid!)
+          .update({
+        'passwordResetToken': token,
+        'passwordResetExpiresAt': expiresAtMs,
+        'lastPasswordResetSentAt': FieldValue.serverTimestamp(),
         'lastPasswordReset': FieldValue.serverTimestamp(),
       });
 
-      isSuccess = true;
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'user-not-found') {
-        explicitErrorTitle = 'একাউন্ট পাওয়া যায়নি!';
-        explicitErrorMessage = 'এই জিমেইলে কোনো একাউন্ট পাওয়া যায়নি। অনুগ্রহ করে সঠিক জিমেইল দিন অথবা মোবাইল নম্বর দিয়ে খুঁজে নিন।';
-      } else if (e.code == 'too-many-requests') {
-        explicitErrorTitle = 'অপেক্ষা করুন!';
-        explicitErrorMessage = 'অতিরিক্ত চেষ্টার কারণে সাময়িকভাবে ব্লক করা হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।';
-      } else if (e.code == 'network-request-failed') {
-        explicitErrorTitle = 'নেটওয়ার্ক ত্রুটি';
-        explicitErrorMessage = 'ইন্টারনেট সংযোগ চেক করুন এবং পুনরায় চেষ্টা করুন।';
-      } else {
-        explicitErrorTitle = 'ব্যর্থ হয়েছে!';
-        explicitErrorMessage = 'পাসওয়ার্ড রিসেট ইমেইল পাঠানো সম্ভব হয়নি।';
+      await prefs.setInt(
+        'kk_pwd_reset_sent_${_resolvedUid!}',
+        DateTime.now().millisecondsSinceEpoch,
+      );
+
+      await PasswordResetEmailService.sendResetEmail(
+        toEmail: email,
+        userName: _resolvedName,
+        uid: _resolvedUid!,
+        token: token,
+      );
+
+      if (!mounted) return;
+      GlobalPopup.hideLoading(context);
+
+      await GlobalPopup.success(
+        context,
+        title: 'রিসেট লিংক পাঠানো হয়েছে!',
+        message:
+            'আপনার নিবন্ধিত ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স (বা স্প্যাম ফোল্ডার) চেক করুন।',
+        useRootNavigator: true,
+      );
+      if (mounted) Navigator.pop(context);
+    } on StateError catch (se) {
+      if (mounted) {
+        GlobalPopup.hideLoading(context);
+        if (se.message == 'EMAILJS_NOT_CONFIGURED') {
+          GlobalPopup.warning(
+            context,
+            title: 'কাস্টম ইমেইল কনফিগার প্রয়োজন',
+            message:
+                'সুন্দর HTML ইমেইল পাঠাতে অনুগ্রহ করে EmailJS (serviceId, templateId, publicKey) সেট করুন।',
+            useRootNavigator: true,
+          );
+        }
       }
     } catch (e) {
-      explicitErrorTitle = 'ত্রুটি';
-      explicitErrorMessage = 'ত্রুটি ঘটেছে: $e';
-    } finally {
-      // অপারেশন সফল হোক বা ব্যর্থ, বাধ্যতামূলকভাবে finally ব্লকের ভেতর ডায়ালগ সম্পূর্ণ নিরাপদে বন্ধ করা
-      if (isLoaderShowing) {
-        isLoaderShowing = false;
-        try {
-          if (loaderDialogContext != null && loaderDialogContext!.mounted) {
-            final nav = Navigator.of(loaderDialogContext!, rootNavigator: true);
-            if (nav.canPop()) {
-              nav.pop();
-            }
-          } else if (mounted) {
-            final nav = Navigator.of(context, rootNavigator: true);
-            if (nav.canPop()) {
-              nav.pop();
-            }
-          }
-        } catch (_) {}
+      if (mounted) {
+        GlobalPopup.hideLoading(context);
+        GlobalPopup.error(
+          context,
+          title: 'ব্যর্থ হয়েছে!',
+          message: 'পাসওয়ার্ড রিসেট ইমেইল পাঠানো সম্ভব হয়নি: $e',
+          useRootNavigator: true,
+        );
       }
-    }
-
-    if (!mounted) return;
-
-    if (isSuccess) {
-      // গ) সফল হলে: সবুজ অ্যানিমেটেড টিক (✓) চিহ্নসহ সাকসেস পপ-আপ
-      showAppSuccessDialog(
-        context,
-        title: 'রিসেট লিঙ্ক পাঠানো হয়েছে!',
-        message: 'পাসওয়ার্ড রিসেট লিংক সফলভাবে আপনার ইমেইলে পাঠানো হয়েছে।',
-        autoDismiss: false,
-        onConfirm: () {
-          if (mounted) Navigator.pop(context);
-        },
-      );
-    } else if (explicitErrorMessage != null) {
-      showAppFailureDialog(
-        context,
-        title: explicitErrorTitle ?? 'ব্যর্থ হয়েছে!',
-        message: explicitErrorMessage,
-      );
+    } finally {
+      if (mounted) GlobalPopup.hideLoading(context);
     }
   }
 
@@ -417,7 +443,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   strutStyle: _inputStrutStyle,
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: 'example@gmail.com',
+                    hintText: 'আপনার নিবন্ধিত ইমেইল লিখুন',
                     hintStyle: const TextStyle(
                       fontFamily: 'Roboto',
                       fontSize: 14.5,
@@ -446,7 +472,96 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   ),
                 ),
 
-                const SizedBox(height: 28),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _showPhoneSearch = !_showPhoneSearch),
+                    icon: const Icon(Icons.phone_android_rounded, size: 16, color: Color(0xFF0F766E)),
+                    label: const Text(
+                      'ইমেইল ভুলে গেছেন? মোবাইল নম্বর দিয়ে খুঁজুন',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F766E),
+                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ),
+
+                if (_showPhoneSearch) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFF86EFAC)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _phoneSearchController,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              hintText: 'আপনার নিবন্ধিত মোবাইল নম্বর লিখুন',
+                              hintStyle: TextStyle(fontSize: 12.5),
+                              isDense: true,
+                              border: InputBorder.none,
+                              prefixIcon: Icon(Icons.phone_rounded, size: 18, color: Color(0xFF0F766E)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: _searchEmailByPhone,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0F766E),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          child: const Text('খুঁজুন', style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.security_rounded, size: 18, color: Color(0xFF0F766E)),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'নির্দেশনা: প্রতি 1 ঘন্টায় সর্বোচ্চ 1 বার পাসওয়ার্ড রিসেট লিংক পাঠানো যাবে।',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF065F46),
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 22),
 
                 // চওড়া "রিসেট লিঙ্ক পাঠান" বাটন
                 Container(

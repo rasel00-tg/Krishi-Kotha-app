@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
 import '../../data/models/disease_diagnosis_result.dart';
 import '../../data/services/disease_detection_service.dart';
+import '../../global_popup/global_popup.dart';
+import '../auth/phone_login_screen.dart';
 import '../../data/services/prescription_pdf_service.dart';
 import 'prescription_history_screen.dart';
 
@@ -61,6 +63,7 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
   late AnimationController _orbPulseController;
   late AnimationController _morphController;
   late AnimationController _unfoldController;
+  late AnimationController _laserController;
 
   // গতিশীল প্রসঙ্গভিত্তিক স্ট্যাটাস টেক্সট (Requirement 4)
   List<String> _thinkingMessages = [];
@@ -257,6 +260,12 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
       duration: const Duration(milliseconds: 700),
     );
 
+    // ৫. ছবি স্ক্যানিংয়ের জন্য লেজার স্ক্যান লাইন অ্যানিমেশন
+    _laserController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+
     _textController.addListener(() {
       setState(() {});
     });
@@ -359,145 +368,29 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
     );
   }
 
-  // ৩. কঠোর কৃষি প্রশ্ন যাচাই ও তাৎক্ষণিক পপ-আপ অ্যালার্ট (Strict Agro Validation Dialog)
-  void _showUnauthorizedQueryDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        elevation: 8,
-        backgroundColor: Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFEBEE),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFFFCDD2), width: 1.5),
-                ),
-                child: const Icon(Icons.warning_amber_rounded, color: Color(0xFFD32F2F), size: 40),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'অননুমোদিত প্রশ্ন!',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFFC62828),
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                "এটি গ্রহণযোগ্য প্রশ্ন নয়। 'কৃষি কথা' অ্যাপের এই সেবাটি শুধুমাত্র আপনার ফসল, গাছপালা ও উদ্ভিদের যাবতীয় রোগবালাই ও কৃষি সমস্যার সমাধানের জন্য নিবেদিত। অনুগ্রহ করে কৃষি বিষয়ক প্রশ্ন করার জন্য বিনীত অনুরোধ করা হচ্ছে।",
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  color: Color(0xFF424242),
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFD32F2F),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    elevation: 0,
-                  ),
-                  child: const Text(
-                    'ঠিক আছে',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+  // ৩. কঠোর কৃষি প্রশ্ন যাচাই ও তাৎক্ষণিক Global Popup Warning
+  void _showUnauthorizedQueryDialog([String? customMessage]) {
+    GlobalPopup.warning(
+      context,
+      title: 'কৃষি বিষয়ক প্রশ্ন নয়',
+      message: (customMessage != null && customMessage.trim().isNotEmpty)
+          ? customMessage.trim()
+          : 'দুঃখিত! আপনার প্রশ্ন বা ছবিটি কৃষি বিষয়ক নয়। অনুগ্রহ করে শুধুমাত্র ফসল, গাছের রোগ, পোকামাকড়, সার, মাটি বা কৃষি সম্পর্কিত প্রশ্ন ও ছবি দিন।',
+      buttonText: 'ঠিক আছে',
+      useRootNavigator: true,
     );
   }
 
-  // ৪. ছবি যাচাইকরণ গার্ডরেল: উদ্ভিদহীন ছবির জন্য মার্জিত পপ-আপ অ্যালার্ট (Strict Plant Image Verification)
-  void _showNotPlantImageDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        elevation: 8,
-        backgroundColor: Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF3E0),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFFFE0B2), width: 1.5),
-                ),
-                child: const Icon(Icons.hide_image_rounded, color: Color(0xFFE65100), size: 40),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'উদ্ভিদের ছবি আবশ্যক',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFFE65100),
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'আপনার দেওয়া ছবিটি কোনো উদ্ভিদ বা ফসলের নয়। অনুগ্রহ করে আক্রান্ত ফসলের পাতা বা গাছের স্পষ্ট ছবি আপলোড করুন।',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  color: Color(0xFF424242),
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2E7D32),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    elevation: 0,
-                  ),
-                  child: const Text(
-                    'ঠিক আছে',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+  // ৪. ছবি যাচাইকরণ গার্ডরেল: Global Popup Warning
+  void _showNotPlantImageDialog([String? customMessage]) {
+    GlobalPopup.warning(
+      context,
+      title: 'কৃষি বিষয়ক প্রশ্ন নয়',
+      message: (customMessage != null && customMessage.trim().isNotEmpty)
+          ? customMessage.trim()
+          : 'দুঃখিত! আপনার প্রশ্ন বা ছবিটি কৃষি বিষয়ক নয়। অনুগ্রহ করে শুধুমাত্র ফসল, গাছের রোগ, পোকামাকড়, সার, মাটি বা কৃষি সম্পর্কিত প্রশ্ন ও ছবি দিন।',
+      buttonText: 'ঠিক আছে',
+      useRootNavigator: true,
     );
   }
 
@@ -873,6 +766,7 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
     _orbPulseController.dispose();
     _morphController.dispose();
     _unfoldController.dispose();
+    _laserController.dispose();
     _textController.dispose();
     super.dispose();
   }
@@ -940,12 +834,43 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
       return;
     }
 
+    final uid = await DiseaseDetectionService.getLoggedInUserId();
+    if (uid == null) {
+      if (mounted) {
+        final goLogin = await GlobalPopup.showConfirm(
+          context,
+          title: 'লগইন প্রয়োজন',
+          message:
+              'রোগ শনাক্ত AI ব্যবহার করতে এবং আপনার শনাক্তকরণের হিস্ট্রি সংরক্ষণ করতে অনুগ্রহ করে প্রথমে আপনার একাউন্টে লগইন করুন।',
+          confirmText: 'লগইন করুন',
+          cancelText: 'বাতিল',
+          useRootNavigator: true,
+        );
+        if (goLogin == true && mounted) {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const PhoneLoginScreen()),
+          );
+        }
+      }
+      return;
+    }
+
     FocusScope.of(context).unfocus();
 
     final queryText = _textController.text.trim();
     final hasImage = _selectedImage != null || (_webImageBytes != null && _webImageBytes!.isNotEmpty);
 
-    if (!hasImage && queryText.isEmpty) return;
+    if (!hasImage && queryText.isEmpty) {
+      GlobalPopup.warning(
+        context,
+        title: 'তথ্য দিন',
+        message: 'অনুগ্রহ করে কৃষি বিষয়ক প্রশ্ন লিখুন অথবা আক্রান্ত ফসলের ছবি যুক্ত করুন।',
+        buttonText: 'ঠিক আছে',
+        useRootNavigator: true,
+      );
+      return;
+    }
 
     // ৩. কঠোর কৃষি প্রশ্ন যাচাই: ১০০% কৃষি, ফসল, বালাই বা উদ্ভিদ সম্পর্কিত হতে হবে
     if (!DiseaseDetectionService.isAgroQuestion(queryText, hasImage: hasImage)) {
@@ -980,8 +905,9 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
       );
 
       _messageTimer?.cancel();
+      if (mounted) GlobalPopup.hideLoading(context);
 
-      // ১. ছবি যাচাইকরণ গার্ডরেল: ছবিতে কোনো উদ্ভিদ/ফসল না থাকলে সরাসরি মার্জিত পপ-আপ অ্যালার্ট
+      // ১. ছবি যাচাইকরণ গার্ডরেল: ছবিতে কোনো উদ্ভিদ/ফসল না থাকলে সরাসরি Global Popup Warning
       if (result.isNotPlantImage) {
         if (mounted) {
           setState(() {
@@ -990,7 +916,7 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
             _webImageBytes = null;
           });
           _morphController.reverse();
-          _showNotPlantImageDialog();
+          _showNotPlantImageDialog(result.notPlantImageMessage);
         }
         return;
       }
@@ -1002,7 +928,7 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
             _currentPhase = DiseasePhase.idle;
           });
           _morphController.reverse();
-          _showUnauthorizedQueryDialog();
+          _showUnauthorizedQueryDialog(result.nonAgriMessage);
         }
         return;
       }
@@ -1019,19 +945,21 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
     } catch (e) {
       _messageTimer?.cancel();
       if (mounted) {
+        GlobalPopup.hideLoading(context);
         setState(() {
           _currentPhase = DiseasePhase.idle;
         });
         _morphController.reverse();
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('বিশ্লেষণে সমস্যা হয়েছে: $e'),
-            backgroundColor: Colors.red.shade700,
-            duration: const Duration(seconds: 4),
-          ),
+        GlobalPopup.error(
+          context,
+          title: 'বিশ্লেষণে সমস্যা হয়েছে',
+          message: 'কৃষি তথ্য বিশ্লেষণ করা যায়নি। অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে পুনরায় চেষ্টা করুন।',
+          useRootNavigator: true,
         );
       }
+    } finally {
+      if (mounted) GlobalPopup.hideLoading(context);
     }
   }
 
@@ -1108,12 +1036,12 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
             ),
           ),
 
-          // ১. এআই ইনপুট বার উপরে তোলা: ফিক্সড বটম মেনুবারের উচ্চতা বিবেচনা করে ৯৬dp ওপরে এবং কিবোর্ড খুললে কিবোর্ডের ১০dp ওপরে ফ্লোটিং
+          // ১. এআই ইনপুট বার উপরে তোলা: ফিক্সড বটম মেনুবারের উচ্চতা বিবেচনা করে ১১২dp ওপরে এবং কিবোর্ড খুললে কিবোর্ডের ১২dp ওপরে ফ্লোটিং
           if (_currentPhase == DiseasePhase.idle)
             Positioned(
               left: 0,
               right: 0,
-              bottom: isKeyboardOpen ? 10.0 : 96.0,
+              bottom: isKeyboardOpen ? 12.0 : 112.0,
               child: SafeArea(
                 top: false,
                 bottom: !isKeyboardOpen,
@@ -1176,13 +1104,35 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
           // একদম ডান পাশে হিস্ট্রি আইকন বাটন: রেজাল্ট বা বিস্তারিত ভিউতে হিস্ট্রি আইকন থাকবে না
           if (!isUnfolded)
             IconButton(
-              tooltip: 'হিস্ট্রি',
+              tooltip: 'আমার হিস্ট্রি',
               icon: const Icon(Icons.history_rounded, color: Color(0xFF2E7D32), size: 26),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const PrescriptionHistoryScreen()),
-                );
+              onPressed: () async {
+                final uid = await DiseaseDetectionService.getLoggedInUserId();
+                if (uid == null) {
+                  if (!mounted) return;
+                  final goLogin = await GlobalPopup.showConfirm(
+                    context,
+                    title: 'লগইন প্রয়োজন',
+                    message:
+                        'রোগ শনাক্ত AI ব্যবহার করতে এবং আপনার শনাক্তকরণের হিস্ট্রি সংরক্ষণ করতে অনুগ্রহ করে প্রথমে আপনার একাউন্টে লগইন করুন।',
+                    confirmText: 'লগইন করুন',
+                    cancelText: 'বাতিল',
+                    useRootNavigator: true,
+                  );
+                  if (goLogin == true && mounted) {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PhoneLoginScreen()),
+                    );
+                  }
+                  return;
+                }
+                if (mounted) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const PrescriptionHistoryScreen()),
+                  );
+                }
               },
             ),
         ],
@@ -1472,141 +1422,119 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
             ),
           ],
 
-          // মূল ফ্রস্টেড গ্লাস পিল ক্যাপসুল (সর্বদা স্ক্রিনের নিচে দৃশ্যমান)
+          // প্রশস্ত ও উঁচু মাল্টি-লাইন ইনপুট কার্ড
           ClipRRect(
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(20),
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
               child: Container(
                 decoration: BoxDecoration(
-                  color: _isChatLocked ? const Color(0xFFFAFAFA) : Colors.white.withOpacity(0.96),
-                  borderRadius: BorderRadius.circular(30),
+                  color: _isChatLocked ? const Color(0xFFFAFAFA) : Colors.white.withOpacity(0.98),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: _isChatLocked ? const Color(0xFFFFCDD2) : const Color(0xFFC8E6C9),
-                    width: 1.4,
+                    color: _isChatLocked ? const Color(0xFFFFCDD2) : const Color(0xFF2E7D32),
+                    width: 1.5,
                   ),
                   boxShadow: [
                     BoxShadow(
                       color: _isChatLocked
                           ? Colors.red.withOpacity(0.06)
-                          : const Color(0xFF2E7D32).withOpacity(0.14),
-                      blurRadius: 18,
-                      offset: const Offset(0, 4),
+                          : const Color(0xFF2E7D32).withOpacity(0.16),
+                      blurRadius: 20,
+                      offset: const Offset(0, 6),
                     ),
                   ],
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // ১. বাম পাশে ক্যামেরা আইকন
-                    Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: _isChatLocked ? _showLockoutNoticeDialog : () async => await _pickImage(ImageSource.camera),
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: _isChatLocked ? Colors.grey.shade200 : const Color(0xFFE8F5E9),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.camera_alt_rounded,
-                            color: _isChatLocked ? Colors.grey : const Color(0xFF2E7D32),
-                            size: 20,
-                          ),
+                    TextField(
+                      controller: _textController,
+                      enabled: !_isChatLocked,
+                      minLines: 3,
+                      maxLines: 5,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: _isChatLocked ? Colors.grey.shade600 : AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: _isChatLocked
+                            ? 'KrishiMate AI সেবাটি সাময়িকভাবে স্থগিত...'
+                            : 'ফসলের সমস্যা বা কৃষি বিষয়ক প্রশ্ন বিস্তারিত লিখুন...',
+                        hintStyle: TextStyle(
+                          fontSize: 13,
+                          color: _isChatLocked ? Colors.red.shade300 : const Color(0xFF8D99AE),
                         ),
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                        isDense: true,
                       ),
                     ),
-                    const SizedBox(width: 4),
-
-                    // ২. পাশে গ্যালারি আইকন
-                    Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: _isChatLocked ? _showLockoutNoticeDialog : () async => await _pickImage(ImageSource.gallery),
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: _isChatLocked ? Colors.grey.shade200 : const Color(0xFFF1F8E9),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.photo_library_rounded,
-                            color: _isChatLocked ? Colors.grey : const Color(0xFF2E7D32),
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-
-                    // মাঝে সেন্ট্রাল টেক্সট ইনপুট ফিল্ড: অটো-এক্সপ্যান্ডিং ৪ লাইন পর্যন্ত (4-Line Auto Grow)
-                    Expanded(
-                      child: TextField(
-                        controller: _textController,
-                        enabled: !_isChatLocked,
-                        minLines: 1,
-                        maxLines: 4,
-                        keyboardType: TextInputType.multiline,
-                        textInputAction: TextInputAction.newline,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: _isChatLocked ? Colors.grey.shade600 : AppColors.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: _isChatLocked
-                              ? 'KrishiMate AI সেবাটি সাময়িকভাবে স্থগিত...'
-                              : 'ফসলের সমস্যা বা প্রশ্ন লিখুন...',
-                          hintStyle: TextStyle(
-                            fontSize: 12.5,
-                            color: _isChatLocked ? Colors.red.shade300 : const Color(0xFF8D99AE),
-                          ),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(width: 8),
-
-                    // ডানে ভাইব্রেন্ট গোল সেন্ড বাটন
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: (!_isChatLocked && _hasValidInput)
-                              ? [const Color(0xFF2E7D32), const Color(0xFF1B5E20)]
-                              : [Colors.grey.shade400, Colors.grey.shade500],
-                        ),
-                        boxShadow: (!_isChatLocked && _hasValidInput)
-                            ? [
-                                BoxShadow(
-                                  color: const Color(0xFF2E7D32).withOpacity(0.35),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
+                    const Divider(height: 14, color: Color(0xFFEEF3EE)),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: _isChatLocked ? _showLockoutNoticeDialog : () async => await _pickImage(ImageSource.camera),
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  padding: const EdgeInsets.all(9),
+                                  decoration: BoxDecoration(
+                                    color: _isChatLocked ? Colors.grey.shade200 : const Color(0xFFE8F5E9),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    Icons.camera_alt_rounded,
+                                    color: _isChatLocked ? Colors.grey : const Color(0xFF2E7D32),
+                                    size: 20,
+                                  ),
                                 ),
-                              ]
-                            : [],
-                      ),
-                      child: IconButton(
-                        icon: Icon(
-                          _isChatLocked ? Icons.lock_rounded : Icons.arrow_upward_rounded,
-                          color: Colors.white,
-                          size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: _isChatLocked ? _showLockoutNoticeDialog : () async => await _pickImage(ImageSource.gallery),
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  padding: const EdgeInsets.all(9),
+                                  decoration: BoxDecoration(
+                                    color: _isChatLocked ? Colors.grey.shade200 : const Color(0xFFF1F8E9),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    Icons.photo_library_rounded,
+                                    color: _isChatLocked ? Colors.grey : const Color(0xFF2E7D32),
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        onPressed: _isChatLocked
-                            ? _showLockoutNoticeDialog
-                            : (_hasValidInput ? _launchThinkingAndAnalysis : null),
-                        padding: EdgeInsets.zero,
-                      ),
+                        ElevatedButton.icon(
+                          onPressed: _isChatLocked ? _showLockoutNoticeDialog : _launchThinkingAndAnalysis,
+                          icon: const Icon(Icons.send_rounded, size: 16),
+                          label: const Text('পাঠান', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2E7D32),
+                            foregroundColor: Colors.white,
+                            elevation: 2,
+                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1619,65 +1547,183 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
   }
 
   // ৩. লঞ্চ ও চিন্তন অর্ব ফেজ (৩. লোডিং পপ-আপে অ্যানিমেশন বড় ও ফিট করা - কমপক্ষে 110x110)
+  Widget _scanCorner(bool isTop, bool isLeft) {
+    return Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        border: Border(
+          top: isTop
+              ? const BorderSide(color: Color(0xFF69F0AE), width: 3)
+              : BorderSide.none,
+          bottom: !isTop
+              ? const BorderSide(color: Color(0xFF69F0AE), width: 3)
+              : BorderSide.none,
+          left: isLeft
+              ? const BorderSide(color: Color(0xFF69F0AE), width: 3)
+              : BorderSide.none,
+          right: !isLeft
+              ? const BorderSide(color: Color(0xFF69F0AE), width: 3)
+              : BorderSide.none,
+        ),
+      ),
+    );
+  }
+
   Widget _buildThinkingOrbCanvas(Size screenSize) {
+    final hasImage = _selectedImage != null ||
+        (_webImageBytes != null && _webImageBytes!.isNotEmpty);
+
+    if (hasImage) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // AI Laser Scanning Card with Uploaded Image
+              Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: const Color(0xFF00897B), width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF00897B).withOpacity(0.28),
+                      blurRadius: 22,
+                      spreadRadius: 3,
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (kIsWeb && _webImageBytes != null)
+                        Image.memory(_webImageBytes!, fit: BoxFit.cover)
+                      else if (_selectedImage != null)
+                        Image.file(File(_selectedImage!.path), fit: BoxFit.cover),
+                      Container(
+                        color: const Color(0xFF1B5E20).withOpacity(0.16),
+                      ),
+                      // 4 Corner Scanner Brackets
+                      Positioned(top: 10, left: 10, child: _scanCorner(true, true)),
+                      Positioned(top: 10, right: 10, child: _scanCorner(true, false)),
+                      Positioned(bottom: 10, left: 10, child: _scanCorner(false, true)),
+                      Positioned(bottom: 10, right: 10, child: _scanCorner(false, false)),
+                      // Animated Emerald-Teal Laser Line
+                      AnimatedBuilder(
+                        animation: _laserController,
+                        builder: (context, _) {
+                          return Positioned(
+                            top: _laserController.value * 228,
+                            left: 0,
+                            right: 0,
+                            child: Container(
+                              height: 12,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    const Color(0xFF00E676).withOpacity(0.0),
+                                    const Color(0xFF00E676).withOpacity(0.92),
+                                    const Color(0xFF00BFA5).withOpacity(0.95),
+                                    const Color(0xFF00E676).withOpacity(0.0),
+                                  ],
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF00E676).withOpacity(0.75),
+                                    blurRadius: 12,
+                                    spreadRadius: 2,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Text(
+                'KrishiMate AI',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1B5E20),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF80CBC4), width: 1.2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF00897B).withOpacity(0.12),
+                      blurRadius: 10,
+                    ),
+                  ],
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF00897B)),
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'ছবি স্ক্যান ও ফসলের রোগ বিশ্লেষণ হচ্ছে...',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1B5E20),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // সেন্ট্রাল বড় অ্যানিমেশন ও গ্লোয়িং অ্যাম্পিয়েন্ট হ্যালো (১৩৫x১৩৫ BoxFit.contain)
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              // গ্লোয়িং ডটেড অরগানিক অর্ব
-              AnimatedBuilder(
-                animation: Listenable.merge([_orbSpinController, _orbPulseController]),
-                builder: (context, _) {
-                  return SizedBox(
-                    width: 220,
-                    height: 220,
-                    child: CustomPaint(
-                      painter: _GlowingDottedOrbPainter(
-                        spinProgress: _orbSpinController.value,
-                        pulseProgress: _orbPulseController.value,
-                      ),
-                    ),
-                  );
-                },
-              ),
-
-              // সেন্ট্রাল বড় ও পারফেক্টলি ফিট Lottie অ্যানিমেশন
-              Container(
-                width: 140,
-                height: 140,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withOpacity(0.9),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF2E7D32).withOpacity(0.18),
-                      blurRadius: 20,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: ClipOval(
-                  child: Lottie.asset(
-                    'assets/animation/AI chatbot.json',
-                    width: 130,
-                    height: 130,
-                    fit: BoxFit.contain,
-                    repeat: true,
-                    errorBuilder: (context, error, stackTrace) => Image.asset(
-                      'assets/icons/pnglogo.png',
-                      width: 95,
-                      height: 95,
-                      fit: BoxFit.contain,
-                      errorBuilder: (c, e, s) => const SizedBox(),
-                    ),
-                  ),
+          // ক্লিন Lottie অ্যানিমেশন (কোনো বৃত্ত/রিং/বর্ডার ছাড়া)
+          Lottie.asset(
+            'assets/animation/AI chatbot.json',
+            width: 180,
+            height: 180,
+            fit: BoxFit.contain,
+            repeat: true,
+            animate: true,
+            errorBuilder: (c, e, s) => const SizedBox(
+              width: 180,
+              height: 180,
+              child: Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2E7D32)),
                 ),
               ),
-            ],
+            ),
           ),
 
           const SizedBox(height: 22),

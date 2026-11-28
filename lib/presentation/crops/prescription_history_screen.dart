@@ -1,11 +1,12 @@
 import 'dart:convert';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/utils/bangla_number_converter.dart';
 import '../../data/models/disease_diagnosis_result.dart';
 import '../../data/services/disease_detection_service.dart';
+import '../../global_popup/global_popup.dart';
 import '../auth/phone_login_screen.dart';
 import 'disease_prescription_result_screen.dart';
 
@@ -18,11 +19,21 @@ class PrescriptionHistoryScreen extends StatefulWidget {
 
 class _PrescriptionHistoryScreenState extends State<PrescriptionHistoryScreen> {
   bool _isLoggedIn = true;
+  late Stream<List<DiseaseDiagnosisResult>> _historyStream;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
+    _historyStream = DiseaseDetectionService.instance.getRecentPrescriptionsStream(limit: 25);
     _checkLoginStatus();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   /// ব্যবহারকারীর লগইন অবস্থা যাচাই (FirebaseAuth ও SharedPreferences চেক)
@@ -147,74 +158,23 @@ class _PrescriptionHistoryScreenState extends State<PrescriptionHistoryScreen> {
 
   /// ১. সফট-ডিলিট কনফার্মেশন ডায়ালগ ও অ্যাকশন
   Future<bool> _confirmDeletePrescription(BuildContext context, DiseaseDiagnosisResult item) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.delete_outline_rounded, color: Color(0xFFD32F2F), size: 24),
-            SizedBox(width: 8),
-            Text(
-              'হিস্ট্রি মুছে ফেলুন',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFFD32F2F),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'আপনি কি "${item.plantName} - ${item.diseaseName}" প্রেসক্রিপশনটি হিস্ট্রি থেকে মুছে ফেলতে চান? এটি আপনার তালিকা থেকে লুকানো থাকবে।',
-          style: const TextStyle(
-            fontSize: 13.5,
-            color: Color(0xFF455A64),
-            height: 1.45,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text(
-              'বাতিল',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: Colors.grey,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFD32F2F),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              elevation: 0,
-            ),
-            child: const Text(
-              'মুছে ফেলুন',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ],
-      ),
+    final confirmed = await GlobalPopup.showConfirm(
+      context,
+      title: 'হিস্ট্রি মুছে ফেলুন',
+      message: 'আপনি কি এই প্রেসক্রিপশনটি হিস্ট্রি থেকে মুছে ফেলতে চান?',
+      confirmText: 'হ্যাঁ, মুছুন',
+      cancelText: 'বাতিল',
+      useRootNavigator: true,
     );
 
     if (confirmed == true) {
       await DiseaseDetectionService.instance.deletePrescription(item.id);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('প্রেসক্রিপশনটি সফলভাবে তালিকা থেকে মুছে ফেলা হয়েছে।'),
-            backgroundColor: Color(0xFF2E7D32),
-            duration: Duration(seconds: 2),
-          ),
+        GlobalPopup.success(
+          context,
+          title: 'সফল',
+          message: 'প্রেসক্রিপশনটি হিস্ট্রি থেকে মুছে ফেলা হয়েছে।',
+          useRootNavigator: true,
         );
       }
       return true;
@@ -223,6 +183,16 @@ class _PrescriptionHistoryScreenState extends State<PrescriptionHistoryScreen> {
   }
 
   String _formatBanglaDate(DateTime date) {
+    const weekdays = [
+      '',
+      'সোমবার',
+      'মঙ্গলবার',
+      'বুধবার',
+      'বৃহস্পতিবার',
+      'শুক্রবার',
+      'শনিবার',
+      'রবিবার',
+    ];
     const months = [
       '',
       'জানুয়ারি',
@@ -238,10 +208,12 @@ class _PrescriptionHistoryScreenState extends State<PrescriptionHistoryScreen> {
       'নভেম্বর',
       'ডিসেম্বর'
     ];
-    final day = BanglaNumberConverter.toBangla(date.day.toString());
-    final month = months[date.month];
-    final year = BanglaNumberConverter.toBangla(date.year.toString());
-    return '$day $month $year';
+    final wd = weekdays[date.weekday];
+    final m = months[date.month];
+    final hour12 = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final minStr = date.minute.toString().padLeft(2, '0');
+    final amPm = date.hour >= 12 ? 'PM' : 'AM';
+    return '$wd, ${date.day} $m ${date.year} • ${hour12.toString().padLeft(2, '0')}:$minStr $amPm';
   }
 
   @override
@@ -259,10 +231,44 @@ class _PrescriptionHistoryScreenState extends State<PrescriptionHistoryScreen> {
             if (!_isLoggedIn)
               _buildStickyLoginBanner(),
 
+            // সার্চ ও তারিখ ফিল্টার ইনপুট (Client-side, 0 extra reads)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: 'রোগের নাম, প্রশ্ন বা তারিখ খুঁজুন (যেমন: 28 নভেম্বর, ধান)...',
+                  hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF78909C)),
+                  prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF2E7D32), size: 20),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFC8E6C9)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFC8E6C9)),
+                  ),
+                ),
+              ),
+            ),
+
             // ২. ডাইনামিক ডেটা লোড এবং রিয়েল-টাইম ডিসপ্লে: Firestore StreamBuilder
             Expanded(
               child: StreamBuilder<List<DiseaseDiagnosisResult>>(
-                stream: DiseaseDetectionService.instance.getRecentPrescriptionsStream(limit: 50),
+                stream: _historyStream,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                     return const Center(
@@ -273,14 +279,22 @@ class _PrescriptionHistoryScreenState extends State<PrescriptionHistoryScreen> {
                     );
                   }
 
-                  final list = snapshot.data ?? [];
+                  final allList = snapshot.data ?? [];
+                  final list = _searchQuery.isEmpty
+                      ? allList
+                      : allList.where((item) {
+                          final hay =
+                              '${item.diseaseName} ${item.plantName} ${item.userSymptoms ?? ''} ${_formatBanglaDate(item.createdAt)}'
+                                  .toLowerCase();
+                          return hay.contains(_searchQuery);
+                        }).toList();
+
                   if (list.isEmpty) {
-                    // কোনো হিস্ট্রি না থাকলে কেন্দ্রে সাধারণ টেক্সট (Requirement 4)
                     return const Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: 24.0),
                         child: Text(
-                          'পূর্বে কোনো হিস্ট্রি পাওয়া যায়নি',
+                          'এখনো কোনো রোগ শনাক্তকরণের হিস্ট্রি নেই',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 16,

@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>.leaflet-control-attribution { display: none !important; }</style>
 
   <!-- Firebase Web SDK (v10 compat) for Live Firestore Synchronization -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -4402,12 +4403,84 @@
                   <option value="">প্রথমে জেলা নির্বাচন করুন</option>
                 </select>
               </div>
-              <div>
+      <div>
                 <label style="display: block; font-size: 12.5px; font-weight: 700; color: #37474F; margin-bottom: 5px;">ইউনিয়ন (ঐচ্ছিক)</label>
-                <select id="adminOfficeUnionSelect"
+                <select id="adminOfficeUnionSelect" onchange="onAdminOfficeUnionChange(this.value)"
                   style="width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid #CFD8DC; font-size: 13px; background: #fff; box-sizing: border-box;">
                   <option value="">সকল / প্রযোজ্য নয়</option>
                 </select>
+              </div>
+
+              <div>
+                <label style="display: block; font-size: 12.5px; font-weight: 700; color: #37474F; margin-bottom: 5px;">কৃষি অফিসারের নাম</label>
+                <input type="text" id="adminOfficeOfficerNameInput" placeholder="যেমন: মো. আব্দুল করিম"
+                  style="width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid #CFD8DC; font-size: 13px; box-sizing: border-box;" />
+              </div>
+              <div>
+                <label style="display: block; font-size: 12.5px; font-weight: 700; color: #37474F; margin-bottom: 5px;">অফিসারের পদবি</label>
+                <input type="text" id="adminOfficeOfficerDesignationInput" placeholder="যেমন: উপজেলা কৃষি অফিসার"
+                  style="width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid #CFD8DC; font-size: 13px; box-sizing: border-box;" />
+              </div>
+
+              <div style="grid-column: span 2; background: #F8FAF7; border: 1px dashed #A5D6A7; border-radius: 10px; padding: 10px 12px;">
+                <label style="display: block; font-size: 12.5px; font-weight: 700; color: #1B5E20; margin-bottom: 6px;">
+                  <i class="fa-solid fa-camera"></i> কৃষি অফিসারের ছবি (ঐচ্ছিক • সেভ করলে &le;150 KB কম্প্রেস হয়ে Cloudflare R2-তে আপলোড হবে)
+                </label>
+                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                  <div id="adminOfficeOfficerPhotoPreviewBox" style="display: none; position: relative; width: 56px; height: 56px; flex-shrink: 0;">
+                    <img id="adminOfficeOfficerPhotoPreviewImg" src="" alt="Officer" style="width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 2px solid #2E7D32;" />
+                    <button type="button" onclick="clearAdminOfficeOfficerPhoto()" title="ছবি সরান"
+                      style="position: absolute; -webkit-appearance: none; top: -4px; right: -4px; width: 20px; height: 20px; border-radius: 50%; border: none; background: #D32F2F; color: #fff; font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center;">✕</button>
+                  </div>
+                  <div style="flex: 1; min-width: 180px;">
+                    <input type="file" id="adminOfficeOfficerPhotoFile" accept="image/*" onchange="onAdminOfficeOfficerPhotoPick(this)"
+                      style="font-size: 12px; width: 100%;" />
+                    <input type="hidden" id="adminOfficeOfficerPhotoUrl" value="" />
+                    <div id="adminOfficeOfficerPhotoStatus" style="font-size: 11.5px; color: #546E7A; margin-top: 4px; display: none;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Office Schedule Section -->
+              <div style="grid-column: span 2; background: #F8FAF7; border: 1px solid #C8E6C9; border-radius: 12px; padding: 12px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+                  <label for="adminOfficeScheduleEnabled" style="font-size: 13px; font-weight: 700; color: #1B5E20; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="adminOfficeScheduleEnabled" onchange="toggleAdminOfficeScheduleFields()" style="width: 17px; height: 17px; accent-color: #2E7D32; cursor: pointer;" />
+                    <span><i class="fa-regular fa-clock"></i> অফিস খোলা ও বন্ধের শিডিউল যুক্ত করুন</span>
+                  </label>
+                  <span style="font-size: 11px; color: #607D8B;">(খালি রাখলে "কোন সিডিউল এড নেই" দেখাবে)</span>
+                </div>
+                <div id="adminOfficeScheduleFieldsBox" style="display: none;">
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                    <div>
+                      <label style="display: block; font-size: 12px; font-weight: 700; color: #37474F; margin-bottom: 4px;">খোলার সময় (যেমন: 09:00 AM)</label>
+                      <input type="text" id="adminOfficeOpenTime" placeholder="09:00 AM"
+                        style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #CFD8DC; font-size: 12.5px; box-sizing: border-box;" />
+                    </div>
+                    <div>
+                      <label style="display: block; font-size: 12px; font-weight: 700; color: #37474F; margin-bottom: 4px;">বন্ধের সময় (যেমন: 05:00 PM)</label>
+                      <input type="text" id="adminOfficeCloseTime" placeholder="05:00 PM"
+                        style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #CFD8DC; font-size: 12.5px; box-sizing: border-box;" />
+                    </div>
+                  </div>
+                  <div style="margin-bottom: 10px;">
+                    <label style="display: block; font-size: 12px; font-weight: 700; color: #37474F; margin-bottom: 6px;">খোলার দিনসমূহ (সিলেক্ট না করলে সাপ্তাহিক বন্ধ হিসেবে দেখাবে):</label>
+                    <div id="adminOfficeOpenDaysChips" style="display: flex; flex-wrap: wrap; gap: 6px;">
+                      <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:20px;background:#fff;border:1px solid #C8E6C9;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" class="admin-office-day-cb" value="রবিবার" /> রবিবার</label>
+                      <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:20px;background:#fff;border:1px solid #C8E6C9;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" class="admin-office-day-cb" value="সোমবার" /> সোমবার</label>
+                      <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:20px;background:#fff;border:1px solid #C8E6C9;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" class="admin-office-day-cb" value="মঙ্গলবার" /> মঙ্গলবার</label>
+                      <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:20px;background:#fff;border:1px solid #C8E6C9;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" class="admin-office-day-cb" value="বুধবার" /> বুধবার</label>
+                      <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:20px;background:#fff;border:1px solid #C8E6C9;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" class="admin-office-day-cb" value="বৃহস্পতিবার" /> বৃহস্পতিবার</label>
+                      <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:20px;background:#fff;border:1px solid #FFCDD2;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" class="admin-office-day-cb" value="শুক্রবার" /> শুক্রবার</label>
+                      <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:20px;background:#fff;border:1px solid #FFCDD2;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" class="admin-office-day-cb" value="শনিবার" /> শনিবার</label>
+                    </div>
+                  </div>
+                  <div>
+                    <label style="display: block; font-size: 12px; font-weight: 700; color: #37474F; margin-bottom: 4px;">শিডিউল নোট (ঐচ্ছিক, যেমন: মধ্যাহ্ন বিরতি 01:00 PM - 02:00 PM)</label>
+                    <input type="text" id="adminOfficeScheduleNote" placeholder="ঐচ্ছিক নোট..."
+                      style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #CFD8DC; font-size: 12.5px; box-sizing: border-box;" />
+                  </div>
+                </div>
               </div>
 
               <div>
@@ -4432,6 +4505,13 @@
                   style="width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid #CFD8DC; font-size: 13px; box-sizing: border-box;" />
               </div>
 
+              <div style="grid-column: span 2; display: flex; align-items: center; justify-content: space-between; background: #F1F8E9; border: 1px solid #C8E6C9; border-radius: 10px; padding: 10px 14px;">
+                <label for="adminOfficeVerifiedCheckbox" style="font-size: 13px; font-weight: 700; color: #1B5E20; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="adminOfficeVerifiedCheckbox" checked style="width: 18px; height: 18px; accent-color: #2E7D32; cursor: pointer;" />
+                  <span>যাচাইকৃত কৃষি অফিস (Verified — ইউজার অ্যাপের ম্যাপে দেখাবে)</span>
+                </label>
+              </div>
+
               <div style="grid-column: span 2; margin-top: 4px;">
                 <button type="button" onclick="saveAdminAgriOffice()"
                   style="width: 100%; padding: 12px 20px; border-radius: 11px; border: none; background: linear-gradient(135deg, #1B5E20, #2E7D32); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(46,125,50,0.25);">
@@ -4443,12 +4523,20 @@
             <!-- Right Interactive Leaflet GPS Picker -->
             <div style="background: #F8FAF7; border: 1px solid #C8E6C9; border-radius: 14px; padding: 12px;">
               <div style="font-size: 12.5px; font-weight: 700; color: #1B5E20; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
-                <span><i class="fa-solid fa-map-location-dot"></i> ইন্টারঅ্যাক্টিভ GPS পিকার (ম্যাপে ক্লিক করুন)</span>
-                <span style="font-size: 11px; color: #546E7A; font-weight: 600;">OpenStreetMap</span>
+                <span><i class="fa-solid fa-map-location-dot"></i> ইন্টারঅ্যাক্টিভ GPS পিকার (পিন টানুন বা ক্লিক করুন)</span>
               </div>
-              <div id="adminOfficePickerMap" style="width: 100%; height: 300px; border-radius: 10px; border: 1px solid #CFD8DC; z-index: 1;"></div>
+              <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+                <input type="text" id="adminOfficeMapSearchInput" placeholder="ম্যাপে স্থান খুঁজুন (যেমন: Cox's Bazar Sadar Agriculture Office)"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault();searchAdminOfficeMapLocation();}"
+                  style="flex: 1; padding: 7px 10px; border-radius: 8px; border: 1px solid #CFD8DC; font-size: 12px; box-sizing: border-box;" />
+                <button type="button" onclick="searchAdminOfficeMapLocation()"
+                  style="background: #2E7D32; color: #fff; border: none; padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;">
+                  <i class="fa-solid fa-magnifying-glass"></i> খুঁজুন
+                </button>
+              </div>
+              <div id="adminOfficePickerMap" style="width: 100%; height: 320px; border-radius: 10px; border: 1px solid #CFD8DC; z-index: 1;"></div>
               <div style="font-size: 11.5px; color: #546E7A; margin-top: 8px; line-height: 1.4;">
-                টিপস: ম্যাপের সঠিক অবস্থানে ক্লিক করলে Latitude ও Longitude স্বয়ংক্রিয়ভাবে পূরণ হবে অথবা বাম পাশের ঘরে কোঅর্ডিনেট লিখে ম্যাপে যাচাই করুন।
+                টিপস: বিভাগ/জেলা/উপজেলা সিলেক্ট করলেই ম্যাপ অটো-জুম হয়ে পিন বসবে। সঠিক ভবনের ওপর পিন টেনে বা ক্লিক করে Latitude/Longitude চূড়ান্ত করুন।
               </div>
             </div>
           </div>
@@ -4456,7 +4544,7 @@
 
         <!-- Filter & Search Controls -->
         <div class="panel-card" style="background: #fff; border-radius: 14px; padding: 16px 18px; border: 1px solid #E0E0E0; box-shadow: 0 2px 8px rgba(0,0,0,0.03); margin-bottom: 20px;">
-          <div style="display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 12px; align-items: center;">
+          <div style="display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr; gap: 12px; align-items: center;">
             <div style="position: relative;">
               <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 13px; top: 12px; color: #9E9E9E; font-size: 13.5px;"></i>
               <input type="text" id="adminOfficeSearchInput" oninput="renderAdminAgriOfficeTable()"
@@ -4474,6 +4562,12 @@
             <select id="adminOfficeFilterUpazila" onchange="renderAdminAgriOfficeTable()"
               style="width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid #CFD8DC; font-size: 13px; background: #fff;">
               <option value="all">সকল উপজেলা</option>
+            </select>
+            <select id="adminOfficeFilterVerified" onchange="renderAdminAgriOfficeTable()"
+              style="width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid #CFD8DC; font-size: 13px; background: #fff;">
+              <option value="all">সকল স্ট্যাটাস</option>
+              <option value="verified">যাচাইকৃত (Verified)</option>
+              <option value="unverified">অযাচাইকৃত (Unverified)</option>
             </select>
           </div>
         </div>
@@ -8239,7 +8333,8 @@
       soil: { file: null, blobUrl: null, isDeleted: false },
       livestock: { file: null, blobUrl: null, isDeleted: false },
       fish: { file: null, blobUrl: null, isDeleted: false },
-      preservation: { file: null, blobUrl: null, isDeleted: false }
+      preservation: { file: null, blobUrl: null, isDeleted: false },
+      agri_officer: { file: null, blobUrl: null, isDeleted: false }
     };
 
     // Step 1: Pre-upload Local Memory Hold (Local File Preview Only with Client Auto Compression)
@@ -11988,6 +12083,21 @@
         <div class="panel-card" style="padding: 20px 24px; border-radius: 16px; margin-bottom: 20px;">
           <h3 style="margin: 0 0 14px; font-size: 16px; font-weight: 700; color: #1B5E20;">একাউন্ট নিয়ন্ত্রণ ও নিরাপত্তা অ্যাকশন</h3>
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-sm" onclick="openAdminChangeUserPasswordModal('${u.id}')"
+              style="background: linear-gradient(135deg, #0F766E, #10B981); color: #fff; border: none; padding: 9px 15px; border-radius: 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 3px 8px rgba(15,118,110,0.22);">
+              <i class="fa-solid fa-key"></i>
+              <span>পাসওয়ার্ড পরিবর্তন</span>
+            </button>
+            <button type="button" class="btn btn-sm" onclick="confirmAndSendAdminUserResetLink('${u.id}')"
+              style="background: linear-gradient(135deg, #0288D1, #039BE5); color: #fff; border: none; padding: 9px 15px; border-radius: 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 3px 8px rgba(2,136,209,0.22);">
+              <i class="fa-solid fa-paper-plane"></i>
+              <span>পাসওয়ার্ড রিসেট লিংক</span>
+            </button>
+            <button type="button" class="btn btn-sm" onclick="openAdminResetLimitModal('${u.id}')"
+              style="background: linear-gradient(135deg, #7B1FA2, #9C27B0); color: #fff; border: none; padding: 9px 15px; border-radius: 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 3px 8px rgba(123,31,162,0.22);">
+              <i class="fa-solid fa-gauge-high"></i>
+              <span>পাসওয়ার্ড রিসেট লিমিট</span>
+            </button>
             <!-- Direct Edit Login Credentials -->
             <button type="button" class="btn" onclick="openDirectEditLoginModal('${u.id}')"
               style="background: #1B5E20; color: #FFFFFF; border: 1.5px solid #0E3D12; font-size: 13px; font-weight: 700; padding: 10px 18px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; box-shadow: 0 2px 8px rgba(27,94,32,0.25); transition: all 0.2s ease;">
@@ -12085,6 +12195,181 @@
     function closeDirectEditLoginModal() {
       const m = document.getElementById('modalDirectEditLogin');
       if (m) m.classList.remove('active');
+    }
+
+    const ADMIN_APPS_SCRIPT_RESET_URL = 'https://script.google.com/macros/s/AKfycbyq4QFRBfEHwIHkIHVizrKY7WDDS-mGG8YEPCJMZAzsdJeYG5YVfa9DX8M2Ozanpc75-w/exec';
+    const ADMIN_APP_RESET_BASE_URL = 'https://rasedulkarim-portpolio.netlify.app/';
+
+    function openAdminChangeUserPasswordModal(userId) {
+      const u = (users || []).find(x => x.id === userId);
+      if (!u) return;
+      let modal = document.getElementById('modalAdminChangeUserPassword');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'modalAdminChangeUserPassword';
+        modal.className = 'modal-overlay';
+        modal.style.cssText = 'z-index: 999990 !important;';
+        modal.innerHTML = `
+          <div class="modal-content" style="max-width: 420px; border-radius: 18px; padding: 22px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <h3 style="margin:0;font-size:17px;font-weight:800;color:#0F766E;"><i class="fa-solid fa-key"></i> পাসওয়ার্ড পরিবর্তন</h3>
+              <button type="button" onclick="document.getElementById('modalAdminChangeUserPassword').classList.remove('active')" style="background:none;border:none;font-size:18px;cursor:pointer;">✕</button>
+            </div>
+            <div id="adminChgPassUserInfo" style="font-size:12.5px;color:#37474F;background:#F0FDF4;padding:8px 12px;border-radius:10px;margin-bottom:12px;"></div>
+            <input type="hidden" id="adminChgPassUid" />
+            <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px;">নতুন পাসওয়ার্ড (কমপক্ষে 6 অক্ষর) *</label>
+            <input type="password" id="adminChgPassNew" placeholder="কমপক্ষে 6 অক্ষর..." style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #CFD8DC;margin-bottom:10px;box-sizing:border-box;" />
+            <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px;">পাসওয়ার্ড নিশ্চিত করুন *</label>
+            <input type="password" id="adminChgPassConfirm" placeholder="পুনরায় লিখুন..." style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #CFD8DC;margin-bottom:16px;box-sizing:border-box;" />
+            <button type="button" onclick="submitAdminChangeUserPassword()" style="width:100%;padding:12px;border-radius:12px;border:none;background:linear-gradient(135deg,#0F766E,#10B981);color:#fff;font-size:14px;font-weight:800;cursor:pointer;">পাসওয়ার্ড সেভ করুন</button>
+          </div>`;
+        document.body.appendChild(modal);
+      }
+      document.getElementById('adminChgPassUid').value = userId;
+      document.getElementById('adminChgPassUserInfo').innerHTML = `<b>${u.name || 'ইউজার'}</b> • ${u.email || u.phone || u.id}`;
+      document.getElementById('adminChgPassNew').value = '';
+      document.getElementById('adminChgPassConfirm').value = '';
+      modal.classList.add('active');
+    }
+
+    async function submitAdminChangeUserPassword() {
+      const uid = document.getElementById('adminChgPassUid')?.value;
+      const p1 = (document.getElementById('adminChgPassNew')?.value || '').trim();
+      const p2 = (document.getElementById('adminChgPassConfirm')?.value || '').trim();
+      if (!p1 || p1.length < 6) {
+        showAdminGlobalPopup({ title: 'পাসওয়ার্ড অসম্পূর্ণ', message: 'নতুন পাসওয়ার্ড কমপক্ষে 6 অক্ষরের হতে হবে।', type: 'error' });
+        return;
+      }
+      if (p1 !== p2) {
+        showAdminGlobalPopup({ title: 'পাসওয়ার্ড মেলেনি', message: 'দুটি পাসওয়ার্ড এক নয়। অনুগ্রহ করে একই পাসওয়ার্ড লিখুন।', type: 'error' });
+        return;
+      }
+      if (typeof showAdminLoading === 'function') showAdminLoading('পাসওয়ার্ড আপডেট হচ্ছে...', 'ফায়ারস্টোরে সংরক্ষণ করা হচ্ছে');
+      try {
+        await db.collection('users').doc(uid).update({
+          password: p1,
+          passwordResetToken: firebase.firestore.FieldValue.delete(),
+          passwordResetExpiresAt: firebase.firestore.FieldValue.delete(),
+          lastPasswordReset: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        const u = (users || []).find(x => x.id === uid);
+        if (u) u.password = p1;
+        document.getElementById('modalAdminChangeUserPassword')?.classList.remove('active');
+        if (typeof hideAdminLoading === 'function') hideAdminLoading();
+        showAdminGlobalPopup({ title: 'সফল হয়েছে!', message: 'ইউজারের পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে। নতুন পাসওয়ার্ড দিয়ে এখন লগইন করা যাবে।' });
+        renderUserDetailsView(uid);
+      } catch (err) {
+        if (typeof hideAdminLoading === 'function') hideAdminLoading();
+        showAdminGlobalPopup({ title: 'ত্রুটি', message: 'পাসওয়ার্ড পরিবর্তন করা যায়নি: ' + (err?.message || ''), type: 'error' });
+      }
+    }
+
+    function confirmAndSendAdminUserResetLink(userId) {
+      const u = (users || []).find(x => x.id === userId);
+      if (!u) return;
+      const email = (u.email || '').trim();
+      if (!email) {
+        showAdminGlobalPopup({ title: 'ইমেইল নেই', message: 'এই ইউজারের একাউন্টে কোনো ইমেইল যুক্ত নেই।', type: 'error' });
+        return;
+      }
+      const phone = u.phone || 'অনুপলব্ধ';
+      const name = u.name || 'কৃষক ভাই';
+      const status = u.status || 'active';
+      showAdminGlobalPopup({
+        title: 'রিসেট লিংক পাঠানোর নিশ্চিতকরণ',
+        message: `ইমেইল: ${email}\nমোবাইল: ${phone}\nনাম: ${name} (UID: ${u.id}, স্ট্যাটাস: ${status})\nলিংকের মেয়াদ: 30 মিনিট।\n\nআপনি কি এই ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠাতে চান?`,
+        confirmText: 'হ্যাঁ, লিংক পাঠান',
+        cancelText: 'বাতিল',
+        onConfirm: async () => {
+          if (typeof showAdminLoading === 'function') showAdminLoading('রিসেট লিংক পাঠানো হচ্ছে...', 'Apps Script-এর মাধ্যমে HTML ইমেইল প্রেরণ হচ্ছে');
+          try {
+            const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+            let token = '';
+            for (let i = 0; i < 32; i++) token += chars[Math.floor(Math.random() * chars.length)];
+            const expiresAt = Date.now() + 30 * 60 * 1000;
+            await db.collection('users').doc(u.id).update({
+              passwordResetToken: token,
+              passwordResetExpiresAt: expiresAt,
+              lastPasswordResetSentAt: firebase.firestore.FieldValue.serverTimestamp(),
+              lastPasswordReset: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            const resetLink = `${ADMIN_APP_RESET_BASE_URL}?action=reset_password&uid=${encodeURIComponent(u.id)}&token=${encodeURIComponent(token)}`;
+            await fetch(ADMIN_APPS_SCRIPT_RESET_URL, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ toEmail: email, userName: name, resetLink })
+            });
+            if (typeof hideAdminLoading === 'function') hideAdminLoading();
+            showAdminGlobalPopup({ title: 'রিসেট লিংক পাঠানো হয়েছে!', message: `${email} ইমেইলে ছবিসহ HTML পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে।` });
+          } catch (err) {
+            if (typeof hideAdminLoading === 'function') hideAdminLoading();
+            showAdminGlobalPopup({ title: 'ব্যর্থ হয়েছে', message: 'রিসেট লিংক পাঠানো যায়নি: ' + (err?.message || ''), type: 'error' });
+          }
+        }
+      });
+    }
+
+    function openAdminResetLimitModal(userId) {
+      const u = (users || []).find(x => x.id === userId);
+      if (!u) return;
+      let modal = document.getElementById('modalAdminResetLimit');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'modalAdminResetLimit';
+        modal.className = 'modal-overlay';
+        modal.style.cssText = 'z-index: 999990 !important;';
+        modal.innerHTML = `
+          <div class="modal-content" style="max-width: 420px; border-radius: 18px; padding: 22px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <h3 style="margin:0;font-size:17px;font-weight:800;color:#7B1FA2;"><i class="fa-solid fa-gauge-high"></i> পাসওয়ার্ড রিসেট লিমিট</h3>
+              <button type="button" onclick="document.getElementById('modalAdminResetLimit').classList.remove('active')" style="background:none;border:none;font-size:18px;cursor:pointer;">✕</button>
+            </div>
+            <div id="adminResetLimitInfo" style="font-size:12.5px;color:#37474F;background:#F3E5F5;padding:10px 12px;border-radius:10px;margin-bottom:12px;"></div>
+            <input type="hidden" id="adminResetLimitUid" />
+            <div style="display:flex;gap:8px;margin-bottom:12px;">
+              <button type="button" onclick="applyAdminResetLimitDelta(1)" style="flex:1;padding:9px;border-radius:10px;border:1px solid #CE93D8;background:#F3E5F5;color:#6A1B9A;font-weight:800;cursor:pointer;">+1</button>
+              <button type="button" onclick="applyAdminResetLimitDelta(2)" style="flex:1;padding:9px;border-radius:10px;border:1px solid #CE93D8;background:#F3E5F5;color:#6A1B9A;font-weight:800;cursor:pointer;">+2</button>
+              <button type="button" onclick="applyAdminResetLimitDelta(5)" style="flex:1;padding:9px;border-radius:10px;border:1px solid #CE93D8;background:#F3E5F5;color:#6A1B9A;font-weight:800;cursor:pointer;">+5</button>
+            </div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">কাস্টম অতিরিক্ত কোটা সংখ্যা দিন:</label>
+            <div style="display:flex;gap:8px;">
+              <input type="number" id="adminResetLimitCustom" min="1" placeholder="যেমন: 3" style="flex:1;padding:9px 12px;border-radius:10px;border:1px solid #CFD8DC;" />
+              <button type="button" onclick="applyAdminResetLimitDelta(parseInt(document.getElementById('adminResetLimitCustom').value||'0',10))" style="padding:9px 16px;border-radius:10px;border:none;background:#7B1FA2;color:#fff;font-weight:800;cursor:pointer;">সেভ</button>
+            </div>
+          </div>`;
+        document.body.appendChild(modal);
+      }
+      const curExtra = Number(u.passwordResetExtraAllowance || 0);
+      document.getElementById('adminResetLimitUid').value = userId;
+      document.getElementById('adminResetLimitInfo').innerHTML = `<b>${u.name || 'ইউজার'}</b><br/>বর্তমান অতিরিক্ত কোটা: <b>${curExtra} বার</b> (ডিফল্ট: প্রতি 1 ঘন্টায় 1 বার)`;
+      document.getElementById('adminResetLimitCustom').value = '';
+      modal.classList.add('active');
+    }
+
+    async function applyAdminResetLimitDelta(delta) {
+      const uid = document.getElementById('adminResetLimitUid')?.value;
+      if (!uid || !delta || delta < 1) {
+        showAdminGlobalPopup({ title: 'সঠিক সংখ্যা দিন', message: 'অনুগ্রহ করে কমপক্ষে 1 বা তার বেশি সংখ্যা দিন।', type: 'error' });
+        return;
+      }
+      const u = (users || []).find(x => x.id === uid);
+      const nextExtra = Number(u?.passwordResetExtraAllowance || 0) + delta;
+      const nextHourly = 1 + nextExtra;
+      try {
+        await db.collection('users').doc(uid).update({
+          passwordResetExtraAllowance: nextExtra,
+          passwordResetHourlyLimit: nextHourly
+        });
+        if (u) {
+          u.passwordResetExtraAllowance = nextExtra;
+          u.passwordResetHourlyLimit = nextHourly;
+        }
+        document.getElementById('modalAdminResetLimit')?.classList.remove('active');
+        showAdminGlobalPopup({ title: 'লিমিট বাড়ানো হয়েছে!', message: `ইউজারের পাসওয়ার্ড রিসেট কোটা +${delta} বাড়ানো হয়েছে (মোট অতিরিক্ত কোটা: ${nextExtra} বার)।` });
+      } catch (err) {
+        showAdminGlobalPopup({ title: 'ত্রুটি', message: 'লিমিট আপডেট করা যায়নি: ' + (err?.message || ''), type: 'error' });
+      }
     }
 
     async function submitDirectEditLogin() {
@@ -18409,9 +18694,9 @@
       const el = document.getElementById('adminOfficePickerMap');
       if (!el || typeof L === 'undefined') return;
       if (!adminAgriOfficePickerMap) {
-        adminAgriOfficePickerMap = L.map('adminOfficePickerMap').setView([23.685, 90.3563], 7);
+        adminAgriOfficePickerMap = L.map('adminOfficePickerMap', { attributionControl: false }).setView([23.685, 90.3563], 7);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '&copy; OpenStreetMap'
+          attribution: ''
         }).addTo(adminAgriOfficePickerMap);
 
         adminAgriOfficePickerMap.on('click', function(e) {
@@ -18419,8 +18704,8 @@
           const lng = Number(e.latlng.lng.toFixed(6));
           const latEl = document.getElementById('adminOfficeLatInput');
           const lngEl = document.getElementById('adminOfficeLngInput');
-          if (latEl) latEl.value = lat;
-          if (lngEl) lngEl.value = lng;
+          if (latEl) latEl.value = lat.toFixed(6);
+          if (lngEl) lngEl.value = lng.toFixed(6);
           setAdminOfficePickerPin(lat, lng);
         });
       }
@@ -18429,7 +18714,7 @@
       }, 200);
     }
 
-    function setAdminOfficePickerPin(lat, lng) {
+    function setAdminOfficePickerPin(lat, lng, zoomTarget = null) {
       if (!adminAgriOfficePickerMap || typeof L === 'undefined') return;
       const greenIcon = L.divIcon({
         className: 'admin-green-pin',
@@ -18440,9 +18725,162 @@
       if (adminAgriOfficePickerMarker) {
         adminAgriOfficePickerMarker.setLatLng([lat, lng]);
       } else {
-        adminAgriOfficePickerMarker = L.marker([lat, lng], { icon: greenIcon }).addTo(adminAgriOfficePickerMap);
+        adminAgriOfficePickerMarker = L.marker([lat, lng], { icon: greenIcon, draggable: true }).addTo(adminAgriOfficePickerMap);
+        adminAgriOfficePickerMarker.on('dragend', function(ev) {
+          const pos = ev.target.getLatLng();
+          const dLat = Number(pos.lat.toFixed(6));
+          const dLng = Number(pos.lng.toFixed(6));
+          const latEl = document.getElementById('adminOfficeLatInput');
+          const lngEl = document.getElementById('adminOfficeLngInput');
+          if (latEl) latEl.value = dLat.toFixed(6);
+          if (lngEl) lngEl.value = dLng.toFixed(6);
+        });
       }
-      adminAgriOfficePickerMap.setView([lat, lng], Math.max(adminAgriOfficePickerMap.getZoom(), 12));
+      const nextZoom = zoomTarget || Math.max(adminAgriOfficePickerMap.getZoom(), 12);
+      adminAgriOfficePickerMap.flyTo([lat, lng], nextZoom);
+    }
+
+    const adminNominatimCache = {};
+    async function geocodeBdLocationCached(query) {
+      if (!query) return null;
+      const key = query.trim().toLowerCase();
+      if (adminNominatimCache[key]) return adminNominatimCache[key];
+      try {
+        const raw = localStorage.getItem('kk_admin_nominatim_v1');
+        const map = raw ? JSON.parse(raw) : {};
+        if (map[key] && map[key].lat && map[key].lng) {
+          adminNominatimCache[key] = map[key];
+          return map[key];
+        }
+        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bd&limit=1&q=${encodeURIComponent(query)}`;
+        const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+        if (res.ok) {
+          const arr = await res.json();
+          if (Array.isArray(arr) && arr.length > 0) {
+            const lat = Number(parseFloat(arr[0].lat).toFixed(6));
+            const lng = Number(parseFloat(arr[0].lon).toFixed(6));
+            if (!isNaN(lat) && !isNaN(lng)) {
+              const pt = { lat, lng };
+              adminNominatimCache[key] = pt;
+              map[key] = pt;
+              try { localStorage.setItem('kk_admin_nominatim_v1', JSON.stringify(map)); } catch (_) {}
+              return pt;
+            }
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    async function autoZoomAdminOfficeMap(queries, zoomLevel, fillInputs = true) {
+      if (!adminAgriOfficePickerMap) initAdminOfficePickerMap();
+      const qList = Array.isArray(queries) ? queries : [queries];
+      for (const q of qList) {
+        if (!q) continue;
+        const pt = await geocodeBdLocationCached(q);
+        if (pt && pt.lat >= 20.3 && pt.lat <= 26.7 && pt.lng >= 88.0 && pt.lng <= 92.7) {
+          if (fillInputs) {
+            const latEl = document.getElementById('adminOfficeLatInput');
+            const lngEl = document.getElementById('adminOfficeLngInput');
+            if (latEl) latEl.value = pt.lat.toFixed(6);
+            if (lngEl) lngEl.value = pt.lng.toFixed(6);
+          }
+          setAdminOfficePickerPin(pt.lat, pt.lng, zoomLevel);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    async function searchAdminOfficeMapLocation() {
+      const q = (document.getElementById('adminOfficeMapSearchInput')?.value || '').trim();
+      if (!q) {
+        showAdminGlobalPopup({ title: 'স্থান লিখুন', message: 'অনুগ্রহ করে ম্যাপে খুঁজতে এলাকার বা অফিসের নাম লিখুন।', type: 'error' });
+        return;
+      }
+      const ok = await autoZoomAdminOfficeMap([q + ', Bangladesh', q], 14, true);
+      if (!ok) {
+        showAdminGlobalPopup({ title: 'পাওয়া যায়নি', message: `"${q}" নামে কোনো অবস্থান পাওয়া যায়নি। অনুগ্রহ করে জেলা/উপজেলার নাম দিয়ে চেষ্টা করুন।`, type: 'error' });
+      }
+    }
+
+    async function onAdminOfficeOfficerPhotoPick(inputEl) {
+      const file = inputEl?.files && inputEl.files[0];
+      if (!file) return;
+      const statusEl = document.getElementById('adminOfficeOfficerPhotoStatus');
+      if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.innerHTML = '<span style="color:#0288D1;"><i class="fa-solid fa-spinner fa-spin"></i> ছবি কম্প্রেস হচ্ছে (<=150 KB)...</span>';
+      }
+      let processed = file;
+      let optKB = (file.size / 1024).toFixed(1);
+      try {
+        const comp = await compressImageClientSide(file, 150, 800);
+        processed = comp.file;
+        processed._isAlreadyOptimized = true;
+        optKB = comp.optimizedKB.toFixed(1);
+      } catch (_) {}
+      if (pendingUploads.agri_officer?.blobUrl) {
+        try { URL.revokeObjectURL(pendingUploads.agri_officer.blobUrl); } catch (_) {}
+      }
+      const blobUrl = URL.createObjectURL(processed);
+      pendingUploads.agri_officer = { file: processed, blobUrl, isDeleted: false };
+      const previewBox = document.getElementById('adminOfficeOfficerPhotoPreviewBox');
+      const previewImg = document.getElementById('adminOfficeOfficerPhotoPreviewImg');
+      if (previewImg) previewImg.src = blobUrl;
+      if (previewBox) previewBox.style.display = 'block';
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color:#2E7D32;font-weight:700;">✔ ছবি নির্বাচিত (${optKB} KB) — সাবমিট করলে Cloudflare R2-তে আপলোড হবে</span>`;
+      }
+    }
+
+    function clearAdminOfficeOfficerPhoto() {
+      if (pendingUploads.agri_officer?.blobUrl) {
+        try { URL.revokeObjectURL(pendingUploads.agri_officer.blobUrl); } catch (_) {}
+      }
+      pendingUploads.agri_officer = { file: null, blobUrl: null, isDeleted: true };
+      const f = document.getElementById('adminOfficeOfficerPhotoFile');
+      const u = document.getElementById('adminOfficeOfficerPhotoUrl');
+      const box = document.getElementById('adminOfficeOfficerPhotoPreviewBox');
+      const img = document.getElementById('adminOfficeOfficerPhotoPreviewImg');
+      const st = document.getElementById('adminOfficeOfficerPhotoStatus');
+      if (f) f.value = '';
+      if (u) u.value = '';
+      if (img) img.src = '';
+      if (box) box.style.display = 'none';
+      if (st) st.style.display = 'none';
+    }
+
+    function toggleAdminOfficeScheduleFields() {
+      const cb = document.getElementById('adminOfficeScheduleEnabled');
+      const box = document.getElementById('adminOfficeScheduleFieldsBox');
+      if (box) box.style.display = (cb && cb.checked) ? 'block' : 'none';
+    }
+
+    function readAdminOfficeScheduleFromForm() {
+      const cb = document.getElementById('adminOfficeScheduleEnabled');
+      if (!cb || !cb.checked) return null;
+      const openTime = (document.getElementById('adminOfficeOpenTime')?.value || '').trim();
+      const closeTime = (document.getElementById('adminOfficeCloseTime')?.value || '').trim();
+      const customNote = (document.getElementById('adminOfficeScheduleNote')?.value || '').trim();
+      if (!openTime || !closeTime) return null;
+      const allDays = ['শনিবার', 'রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার'];
+      const openDays = [];
+      const closedDays = [];
+      document.querySelectorAll('.admin-office-day-cb').forEach(el => {
+        if (el.checked) openDays.push(el.value);
+      });
+      allDays.forEach(d => {
+        if (!openDays.includes(d)) closedDays.push(d);
+      });
+      return {
+        hasSchedule: true,
+        openTime,
+        closeTime,
+        openDays,
+        closedDays,
+        customNote
+      };
     }
 
     function syncAdminOfficeMapFromInputs() {
@@ -18483,6 +18921,11 @@
             dists.map(d => `<option value="${d.id}" data-name="${d.name}" data-bn="${d.bn_name}">${d.bn_name} (${d.name})</option>`).join('');
           if (preselectDistId) distSel.value = preselectDistId;
         }
+        if (!preselectDistId) {
+          const divSel = document.getElementById('adminOfficeDivisionSelect');
+          const divName = divSel?.options[divSel.selectedIndex]?.getAttribute('data-name') || '';
+          if (divName) autoZoomAdminOfficeMap([`${divName} Division, Bangladesh`, `${divName}, Bangladesh`], 8, true);
+        }
       } catch (err) {
         showAdminGlobalPopup({ title: 'জিও API ত্রুটি', message: 'জেলা লোড করা যায়নি।', type: 'error' });
       }
@@ -18503,6 +18946,11 @@
             upas.map(u => `<option value="${u.id}" data-name="${u.name}" data-bn="${u.bn_name}">${u.bn_name} (${u.name})</option>`).join('');
           if (preselectUpaId) upaSel.value = preselectUpaId;
         }
+        if (!preselectUpaId) {
+          const distSel = document.getElementById('adminOfficeDistrictSelect');
+          const distName = distSel?.options[distSel.selectedIndex]?.getAttribute('data-name') || '';
+          if (distName) autoZoomAdminOfficeMap([`${distName} District, Bangladesh`, `${distName}, Bangladesh`], 11, true);
+        }
       } catch (err) {
         showAdminGlobalPopup({ title: 'জিও API ত্রুটি', message: 'উপজেলা লোড করা যায়নি।', type: 'error' });
       }
@@ -18521,8 +18969,33 @@
             unions.map(u => `<option value="${u.id}" data-name="${u.name}" data-bn="${u.bn_name}">${u.bn_name} (${u.name})</option>`).join('');
           if (preselectUnionId) unionSel.value = preselectUnionId;
         }
+        if (!preselectUnionId) {
+          const upaSel = document.getElementById('adminOfficeUpazilaSelect');
+          const distSel = document.getElementById('adminOfficeDistrictSelect');
+          const upaName = upaSel?.options[upaSel.selectedIndex]?.getAttribute('data-name') || '';
+          const distName = distSel?.options[distSel.selectedIndex]?.getAttribute('data-name') || '';
+          if (upaName && distName) {
+            autoZoomAdminOfficeMap([`${upaName}, ${distName}, Bangladesh`, `${upaName} Upazila, Bangladesh`, `${distName}, Bangladesh`], 13, true);
+          }
+        }
       } catch (_) {
         if (unionSel) unionSel.innerHTML = '<option value="">সকল / প্রযোজ্য নয়</option>';
+      }
+    }
+
+    async function onAdminOfficeUnionChange(unionId) {
+      if (!unionId) return;
+      const unionSel = document.getElementById('adminOfficeUnionSelect');
+      const upaSel = document.getElementById('adminOfficeUpazilaSelect');
+      const distSel = document.getElementById('adminOfficeDistrictSelect');
+      const uniName = unionSel?.options[unionSel.selectedIndex]?.getAttribute('data-name') || '';
+      const upaName = upaSel?.options[upaSel.selectedIndex]?.getAttribute('data-name') || '';
+      const distName = distSel?.options[distSel.selectedIndex]?.getAttribute('data-name') || '';
+      if (uniName) {
+        await autoZoomAdminOfficeMap([
+          `${uniName}, ${upaName}, ${distName}, Bangladesh`,
+          `${upaName}, ${distName}, Bangladesh`
+        ], 15, true);
       }
     }
 
@@ -18596,13 +19069,17 @@
       const fDiv = document.getElementById('adminOfficeFilterDivision')?.value || 'all';
       const fDist = document.getElementById('adminOfficeFilterDistrict')?.value || 'all';
       const fUpa = document.getElementById('adminOfficeFilterUpazila')?.value || 'all';
+      const fVer = document.getElementById('adminOfficeFilterVerified')?.value || 'all';
 
       let filtered = adminAgriOfficeList.filter(o => {
         if (fDiv !== 'all' && String(o.divisionId) !== String(fDiv)) return false;
         if (fDist !== 'all' && String(o.districtId) !== String(fDist)) return false;
         if (fUpa !== 'all' && String(o.upazilaId) !== String(fUpa)) return false;
+        const isVer = o.verified === true;
+        if (fVer === 'verified' && !isVer) return false;
+        if (fVer === 'unverified' && isVer) return false;
         if (q) {
-          const hay = `${o.officeName || ''} ${o.officeId || ''} ${o.phoneNumber || ''} ${o.fullAddress || ''}`.toLowerCase();
+          const hay = `${o.officeName || ''} ${o.officeId || ''} ${o.phone || o.phoneNumber || ''} ${o.address || o.fullAddress || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -18624,28 +19101,58 @@
 
       tbody.innerHTML = filtered.map(o => {
         const safeId = (o._docId || '').replace(/'/g, "\\'");
+        const isVer = o.verified === true;
+        const phone = o.phone || o.phoneNumber || 'নেই';
+        const addr = o.address || o.fullAddress || '';
+        const upa = o.upazila || o.upazilaBnName || o.upazilaName || '';
+        const dist = o.district || o.districtBnName || o.districtName || '';
+        const div = o.division || o.divisionBnName || o.divisionName || '';
+        const uni = o.union || o.unionBnName || o.unionName || '';
+        const offName = o.officerName || '';
+        const offDesig = o.officerDesignation || '';
+        const offPhoto = (o.officerPhotoUrl || o.officerPhoto || o.photoUrl || o.imageUrl || '').trim();
+        const sched = o.officeSchedule || o.schedule;
+        const schedText = (sched && sched.hasSchedule && sched.openTime && sched.closeTime)
+          ? `<div style="font-size:11px;color:#1B5E20;font-weight:600;margin-top:3px;"><i class="fa-regular fa-clock"></i> ${sched.openTime} – ${sched.closeTime}</div>`
+          : `<div style="font-size:11px;color:#90A4AE;font-weight:600;margin-top:3px;"><i class="fa-regular fa-clock"></i> কোন সিডিউল এড নেই</div>`;
         return `
           <tr style="border-bottom: 1px solid #EEEEEE;">
             <td style="padding: 12px 16px;">
-              <div style="font-weight: 700; color: #1B5E20;">${o.officeName || ''}</div>
-              <div style="font-size: 11px; color: #78909C;">ID: ${o.officeId || o._docId}</div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${offPhoto
+                  ? `<img src="${offPhoto}" onerror="this.style.display='none'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:1.5px solid #2E7D32;flex-shrink:0;" />`
+                  : `<div style="width:36px;height:36px;border-radius:50%;background:#E8F5E9;display:flex;align-items:center;justify-content:center;color:#2E7D32;flex-shrink:0;"><i class="fa-solid fa-user-tie"></i></div>`
+                }
+                <div>
+                  <div style="font-weight: 700; color: #1B5E20;">${o.officeName || ''}</div>
+                  ${offName ? `<div style="font-size: 11.5px; font-weight: 600; color: #37474F;">${offName}${offDesig ? ' (' + offDesig + ')' : ''}</div>` : ''}
+                  <div style="font-size: 11px; color: #78909C;">ID: ${o.officeId || o._docId}</div>
+                </div>
+              </div>
+              <span style="display:inline-block;margin-top:4px;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:10px;background:${isVer ? '#E8F5E9' : '#FFF3E0'};color:${isVer ? '#1B5E20' : '#E65100'};">
+                ${isVer ? '✔ যাচাইকৃত' : '⚠ অযাচাইকৃত'}
+              </span>
+              ${schedText}
             </td>
             <td style="padding: 12px 16px;">
               <span style="background: #E8F5E9; color: #2E7D32; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;">${o.officeType || 'কৃষি অফিস'}</span>
             </td>
             <td style="padding: 12px 16px; font-size: 12.5px; color: #37474F;">
-              <div><b>${o.upazilaBnName || o.upazilaName || ''}</b>, ${o.districtBnName || o.districtName || ''}</div>
-              <div style="font-size: 11px; color: #78909C;">${o.divisionBnName || o.divisionName || ''}${o.unionBnName ? ' • ' + o.unionBnName : ''}</div>
+              <div><b>${upa}</b>, ${dist}</div>
+              <div style="font-size: 11px; color: #78909C;">${div}${uni ? ' • ' + uni : ''}</div>
             </td>
             <td style="padding: 12px 16px; font-size: 12.5px; color: #37474F;">
-              <div style="font-weight: 700; color: #0288D1;"><i class="fa-solid fa-phone" style="font-size: 11px;"></i> ${o.phoneNumber || 'নেই'}</div>
-              <div style="font-size: 11.5px; color: #546E7A; margin-top: 2px;">${o.fullAddress || ''}</div>
+              <div style="font-weight: 700; color: #0288D1;"><i class="fa-solid fa-phone" style="font-size: 11px;"></i> ${phone}</div>
+              <div style="font-size: 11.5px; color: #546E7A; margin-top: 2px;">${addr}</div>
             </td>
             <td style="padding: 12px 16px; font-size: 12px; font-family: monospace; color: #455A64;">
               ${Number(o.latitude).toFixed(4)}, ${Number(o.longitude).toFixed(4)}
             </td>
             <td style="padding: 12px 16px; text-align: center;">
-              <div style="display: flex; gap: 6px; justify-content: center;">
+              <div style="display: flex; gap: 6px; justify-content: center; flex-wrap: wrap;">
+                <button onclick="toggleAdminAgriOfficeVerified('${safeId}', ${isVer})" style="background: ${isVer ? '#FFF3E0' : '#E8F5E9'}; color: ${isVer ? '#E65100' : '#1B5E20'}; border: none; padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
+                  <i class="fa-solid ${isVer ? 'fa-circle-xmark' : 'fa-circle-check'}"></i> ${isVer ? 'অযাচাইকৃত' : 'যাচাইকৃত'}
+                </button>
                 <button onclick="editAdminAgriOffice('${safeId}')" style="background: #E3F2FD; color: #1565C0; border: none; padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
                   <i class="fa-regular fa-pen-to-square"></i> এডিট
                 </button>
@@ -18689,31 +19196,77 @@
       }
 
       const officeId = rawOfficeId || ('DAE-' + distSel.value + '-' + Date.now().toString().slice(-4));
+      const isVerified = document.getElementById('adminOfficeVerifiedCheckbox')?.checked !== false;
+      const officerName = document.getElementById('adminOfficeOfficerNameInput')?.value.trim() || '';
+      const officerDesignation = document.getElementById('adminOfficeOfficerDesignationInput')?.value.trim() || '';
+      let officerPhotoUrl = document.getElementById('adminOfficeOfficerPhotoUrl')?.value.trim() || '';
+      if (pendingUploads.agri_officer?.isDeleted) {
+        officerPhotoUrl = '';
+      }
+
+      if (typeof showAdminLoading === 'function') showAdminLoading('সংরক্ষণ হচ্ছে...', 'ছবি কম্প্রেস ও কৃষি অফিস তথ্য ক্লাউডে সেভ হচ্ছে...');
+      try {
+        // Deferred Cloudflare R2 Upload ONLY on Submit
+        if (pendingUploads.agri_officer?.file) {
+          const uploadedUrl = await uploadFileToR2Pipeline(pendingUploads.agri_officer.file, 'agri_officer', 'adminOfficeOfficerPhotoStatus');
+          if (uploadedUrl && uploadedUrl.startsWith('http') && !uploadedUrl.includes('X-Amz-Signature=')) {
+            officerPhotoUrl = uploadedUrl;
+          }
+        }
+      } catch (upErr) {
+        if (typeof hideAdminLoading === 'function') hideAdminLoading();
+        showAdminGlobalPopup({ title: 'ছবি আপলোড ত্রুটি', message: 'অফিসারের ছবি Cloudflare R2-তে আপলোড করা যায়নি: ' + upErr.message, type: 'error' });
+        return;
+      }
+
+      const schedEnabled = document.getElementById('adminOfficeScheduleEnabled')?.checked === true;
+      const openTimeVal = (document.getElementById('adminOfficeOpenTime')?.value || '').trim();
+      const closeTimeVal = (document.getElementById('adminOfficeCloseTime')?.value || '').trim();
+      if (schedEnabled && (!openTimeVal || !closeTimeVal)) {
+        showAdminGlobalPopup({ title: 'শিডিউল অসম্পূর্ণ', message: 'অনুগ্রহ করে অফিস খোলার সময় ও বন্ধের সময় লিখুন অথবা শিডিউল টগল বন্ধ করুন।', type: 'error' });
+        return;
+      }
+      const officeSchedule = readAdminOfficeScheduleFromForm();
+
+      const divBn = divOpt?.getAttribute('data-bn') || divOpt?.getAttribute('data-name') || '';
+      const distBn = distOpt?.getAttribute('data-bn') || distOpt?.getAttribute('data-name') || '';
+      const upaBn = upaOpt?.getAttribute('data-bn') || upaOpt?.getAttribute('data-name') || '';
+      const uniBn = unionSel?.value ? (unionOpt?.getAttribute('data-bn') || unionOpt?.getAttribute('data-name') || '') : '';
       const payload = {
         officeId: officeId,
         officeName: officeName,
         officeType: officeType,
+        officerName: officerName,
+        officerDesignation: officerDesignation,
+        officerPhotoUrl: officerPhotoUrl,
+        officeSchedule: officeSchedule,
+        division: divBn,
         divisionId: String(divSel.value),
         divisionName: divOpt?.getAttribute('data-name') || '',
         divisionBnName: divOpt?.getAttribute('data-bn') || '',
+        district: distBn,
         districtId: String(distSel.value),
         districtName: distOpt?.getAttribute('data-name') || '',
         districtBnName: distOpt?.getAttribute('data-bn') || '',
+        upazila: upaBn,
         upazilaId: String(upaSel.value),
         upazilaName: upaOpt?.getAttribute('data-name') || '',
         upazilaBnName: upaOpt?.getAttribute('data-bn') || '',
+        union: uniBn,
         unionId: unionSel?.value ? String(unionSel.value) : '',
         unionName: unionSel?.value ? (unionOpt?.getAttribute('data-name') || '') : '',
         unionBnName: unionSel?.value ? (unionOpt?.getAttribute('data-bn') || '') : '',
+        address: fullAddress,
         fullAddress: fullAddress,
+        phone: phoneRaw,
         phoneNumber: phoneRaw,
         latitude: lat,
         longitude: lng,
-        isActive: true,
+        verified: isVerified,
+        isActive: isVerified,
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
 
-      if (typeof showAdminLoading === 'function') showAdminLoading('সংরক্ষণ হচ্ছে...', 'কৃষি অফিস তথ্য ক্লাউডে সেভ হচ্ছে...');
       try {
         if (editDocId) {
           await db.collection('agriculture_offices').doc(editDocId).update(payload);
@@ -18740,10 +19293,46 @@
       document.getElementById('adminOfficeIdInput').value = o.officeId || docId;
       document.getElementById('adminOfficeNameInput').value = o.officeName || '';
       document.getElementById('adminOfficeTypeSelect').value = o.officeType || 'উপজেলা কৃষি অফিস';
-      document.getElementById('adminOfficePhoneInput').value = o.phoneNumber || '';
-      document.getElementById('adminOfficeAddressInput').value = o.fullAddress || '';
+      document.getElementById('adminOfficePhoneInput').value = o.phone || o.phoneNumber || '';
+      document.getElementById('adminOfficeAddressInput').value = o.address || o.fullAddress || '';
       document.getElementById('adminOfficeLatInput').value = o.latitude || '';
       document.getElementById('adminOfficeLngInput').value = o.longitude || '';
+      document.getElementById('adminOfficeOfficerNameInput').value = o.officerName || '';
+      document.getElementById('adminOfficeOfficerDesignationInput').value = o.officerDesignation || '';
+      const existingPhoto = (o.officerPhotoUrl || o.officerPhoto || o.photoUrl || o.imageUrl || '').trim();
+      document.getElementById('adminOfficeOfficerPhotoUrl').value = existingPhoto;
+      pendingUploads.agri_officer = { file: null, blobUrl: null, isDeleted: false };
+      const previewBox = document.getElementById('adminOfficeOfficerPhotoPreviewBox');
+      const previewImg = document.getElementById('adminOfficeOfficerPhotoPreviewImg');
+      if (existingPhoto && previewBox && previewImg) {
+        previewImg.src = existingPhoto;
+        previewBox.style.display = 'block';
+      } else if (previewBox) {
+        previewBox.style.display = 'none';
+      }
+      const sched = o.officeSchedule || o.schedule;
+      const schedCb = document.getElementById('adminOfficeScheduleEnabled');
+      if (sched && sched.hasSchedule && sched.openTime && sched.closeTime) {
+        if (schedCb) schedCb.checked = true;
+        document.getElementById('adminOfficeOpenTime').value = sched.openTime || '';
+        document.getElementById('adminOfficeCloseTime').value = sched.closeTime || '';
+        document.getElementById('adminOfficeScheduleNote').value = sched.customNote || '';
+        const openArr = Array.isArray(sched.openDays) ? sched.openDays : [];
+        document.querySelectorAll('.admin-office-day-cb').forEach(el => {
+          el.checked = openArr.includes(el.value);
+        });
+      } else {
+        if (schedCb) schedCb.checked = false;
+        document.getElementById('adminOfficeOpenTime').value = '';
+        document.getElementById('adminOfficeCloseTime').value = '';
+        document.getElementById('adminOfficeScheduleNote').value = '';
+        document.querySelectorAll('.admin-office-day-cb').forEach(el => { el.checked = false; });
+      }
+      toggleAdminOfficeScheduleFields();
+      const stEl = document.getElementById('adminOfficeOfficerPhotoStatus');
+      if (stEl) stEl.style.display = 'none';
+      const verCb = document.getElementById('adminOfficeVerifiedCheckbox');
+      if (verCb) verCb.checked = (o.verified === true);
 
       const divSel = document.getElementById('adminOfficeDivisionSelect');
       if (divSel && o.divisionId) {
@@ -18768,9 +19357,40 @@
       document.getElementById('adminOfficeAddressInput').value = '';
       document.getElementById('adminOfficeLatInput').value = '';
       document.getElementById('adminOfficeLngInput').value = '';
+      document.getElementById('adminOfficeOfficerNameInput').value = '';
+      document.getElementById('adminOfficeOfficerDesignationInput').value = '';
+      clearAdminOfficeOfficerPhoto();
+      if (pendingUploads.agri_officer) pendingUploads.agri_officer.isDeleted = false;
+      const schedCb = document.getElementById('adminOfficeScheduleEnabled');
+      if (schedCb) schedCb.checked = false;
+      const ot = document.getElementById('adminOfficeOpenTime'); if (ot) ot.value = '';
+      const ct = document.getElementById('adminOfficeCloseTime'); if (ct) ct.value = '';
+      const sn = document.getElementById('adminOfficeScheduleNote'); if (sn) sn.value = '';
+      document.querySelectorAll('.admin-office-day-cb').forEach(el => { el.checked = false; });
+      toggleAdminOfficeScheduleFields();
+      const verCb = document.getElementById('adminOfficeVerifiedCheckbox');
+      if (verCb) verCb.checked = true;
       document.getElementById('adminAgriOfficeFormTitle').innerHTML = '<i class="fa-solid fa-building-wheat" style="color: #2E7D32;"></i> নতুন যাচাইকৃত কৃষি অফিস যুক্ত করুন';
       document.getElementById('adminAgriOfficeSaveBtnText').innerText = 'যাচাইকৃত কৃষি অফিস সংরক্ষণ করুন';
       document.getElementById('adminAgriOfficeCancelEditBtn').style.display = 'none';
+    }
+
+    async function toggleAdminAgriOfficeVerified(docId, currentVerified) {
+      if (!docId || !db) return;
+      const nextVal = !currentVerified;
+      try {
+        await db.collection('agriculture_offices').doc(docId).update({
+          verified: nextVal,
+          isActive: nextVal,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        showAdminGlobalPopup({
+          title: 'স্ট্যাটাস আপডেট হয়েছে',
+          message: nextVal ? 'কৃষি অফিসটি যাচাইকৃত (Verified) হিসেবে চিহ্নিত হয়েছে।' : 'কৃষি অফিসটি অযাচাইকৃত (Unverified) হিসেবে চিহ্নিত হয়েছে।'
+        });
+      } catch (err) {
+        showAdminGlobalPopup({ title: 'ত্রুটি', message: 'স্ট্যাটাস পরিবর্তন করা যায়নি: ' + err.message, type: 'error' });
+      }
     }
 
     function deleteAdminAgriOffice(docId) {

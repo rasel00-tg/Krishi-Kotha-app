@@ -19,7 +19,66 @@
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <style>
+    .leaflet-control-attribution { display: none !important; }
+    @keyframes officePinPulse {
+      0% { box-shadow: 0 0 0 0 rgba(27, 94, 32, 0.55); }
+      70% { box-shadow: 0 0 0 14px rgba(27, 94, 32, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(27, 94, 32, 0); }
+    }
+    @keyframes officeCardFadeUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes officeFloatIcon {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes officeLivePulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+    .office-pin-pulse { animation: officePinPulse 2s infinite; }
+    .office-card-anim { animation: officeCardFadeUp 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; transition: transform 0.2s ease, box-shadow 0.2s ease; }
+    .office-card-anim:active { transform: scale(0.985); }
+    .office-live-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; animation: officeLivePulse 1.6s infinite; }
+    .office-empty-float { animation: officeFloatIcon 2.8s ease-in-out infinite; }
+    .office-ctrl-btn { transition: transform 0.16s ease, background-color 0.16s ease; }
+    .office-ctrl-btn:active { transform: scale(0.9); }
+    .office-spin-once { animation: spin 0.7s linear; }
+    @keyframes aiLaserScan {
+      0% { top: 4px; }
+      50% { top: calc(100% - 14px); }
+      100% { top: 4px; }
+    }
+    .ai-laser-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 10px;
+      background: linear-gradient(180deg, rgba(0,230,118,0) 0%, rgba(0,230,118,0.95) 50%, rgba(0,230,118,0) 100%);
+      box-shadow: 0 0 14px rgba(0, 230, 118, 0.85);
+      animation: aiLaserScan 1.8s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes krishiLogoFloat {
+      0%, 100% { transform: translateY(0px) rotate(-4deg) scale(1); }
+      50% { transform: translateY(-12px) rotate(4deg) scale(1.06); }
+    }
+    .krishi-logo-float {
+      animation: krishiLogoFloat 2.2s ease-in-out infinite;
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+    }
+    body.krishi-hide-bottom-nav .bottom-nav {
+      display: none !important;
+    }
+  </style>
   <!-- Firebase Web SDK (v10 compat) for Live Firestore Synchronization & Authentication -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
@@ -27,8 +86,9 @@
   <!-- Client-side PDF Export & Social Share Libraries -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <!-- Lottie Player for Animated Brand Logo -->
+  <!-- Lottie Player & lottie-web for Animated Brand & AI Chatbot -->
   <script src="https://unpkg.com/@lottiefiles/lottie-player@latest/dist/lottie-player.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
   <style>
     :root {
       --primary: #2E7D32;
@@ -3797,8 +3857,8 @@
             <h3 style="font-size: 17.5px; font-weight: 700; color: #fff; margin: 0;">কৃষি অফিস</h3>
             <p style="font-size: 11px; color: rgba(255,255,255,0.88); margin: 2px 0 0 0;">আপনার এলাকার যাচাইকৃত কৃষি অফিসের মানচিত্র</p>
           </div>
-          <button onclick="refreshWebAgriOfficeGeo()"
-            style="background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.3); font-size: 15px; color: #fff; cursor: pointer; width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;"
+          <button id="webAgriOfficeRefreshBtn" onclick="refreshWebAgriOfficeGeo(this)"
+            style="background: rgba(255,255,255,0.18); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,0.3); font-size: 15px; color: #fff; cursor: pointer; width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;"
             title="পুনরায় লোড করুন">
             <i class="fa-solid fa-arrows-rotate"></i>
           </button>
@@ -3807,33 +3867,36 @@
         <!-- Compact Cascading Filter Bar -->
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
           <select id="webOfficeDivFilter" onchange="onWebOfficeDivChange(this.value)"
-            style="width: 100%; padding: 6px 8px; border-radius: 10px; border: none; font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,0.95); color: #1B5E20; outline: none;">
+            style="width: 100%; padding: 7px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.35); font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,0.95); color: #1B5E20; outline: none; transition: all 0.2s;">
             <option value="">বিভাগ</option>
           </select>
           <select id="webOfficeDistFilter" onchange="onWebOfficeDistChange(this.value)"
-            style="width: 100%; padding: 6px 8px; border-radius: 10px; border: none; font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,0.95); color: #1B5E20; outline: none;">
+            style="width: 100%; padding: 7px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.35); font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,0.95); color: #1B5E20; outline: none; transition: all 0.2s;">
             <option value="">জেলা</option>
           </select>
           <select id="webOfficeUpaFilter" onchange="onWebOfficeUpaChange(this.value)"
-            style="width: 100%; padding: 6px 8px; border-radius: 10px; border: none; font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,0.95); color: #1B5E20; outline: none;">
-            <option value="all">সব উপজেলা</option>
+            style="width: 100%; padding: 7px 10px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.35); font-size: 11.5px; font-weight: 600; background: rgba(255,255,255,0.95); color: #1B5E20; outline: none; transition: all 0.2s;">
+            <option value="all">সকল উপজেলা</option>
           </select>
         </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 11.5px; color: rgba(255,255,255,0.92); font-weight: 600;">
-          <span><i class="fa-solid fa-location-dot"></i> যাচাইকৃত অফিস: <b id="webAgriOfficeCountBadge">0</b> টি</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 11.5px; color: rgba(255,255,255,0.95); font-weight: 600;">
+          <span style="display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,0.16);padding:3px 10px;border-radius:14px;">
+            <span class="office-live-dot" style="background:#A5D6A7;"></span>
+            যাচাইকৃত অফিস: <b id="webAgriOfficeCountBadge">0</b> টি
+          </span>
           <span id="webAgriOfficeLocationStatus" style="font-size: 11px; opacity: 0.9;"></span>
         </div>
       </div>
 
       <!-- Interactive Map Container + Floating Controls -->
-      <div style="position: relative; width: 100%; height: 270px; flex-shrink: 0; border-bottom: 1px solid #D8E4D8;">
+      <div style="position: relative; width: calc(100% - 24px); margin: 10px 12px 4px 12px; height: 256px; flex-shrink: 0; border-radius: 18px; overflow: hidden; border: 1px solid #C8E6C9; box-shadow: 0 6px 20px rgba(27, 94, 32, 0.12);">
         <div id="webAgriOfficeMap" style="width: 100%; height: 100%; z-index: 1;"></div>
         <div style="position: absolute; right: 12px; bottom: 14px; z-index: 500; display: flex; flex-direction: column; gap: 8px;">
-          <button type="button" onclick="webOfficeMapZoomIn()" title="জুম ইন"
+          <button type="button" class="office-ctrl-btn" onclick="webOfficeMapZoomIn()" title="জুম ইন"
             style="width: 36px; height: 36px; border-radius: 10px; border: 1px solid #CFD8DC; background: #fff; color: #1B5E20; font-size: 15px; font-weight: 800; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.18);">+</button>
-          <button type="button" onclick="webOfficeMapZoomOut()" title="জুম আউট"
+          <button type="button" class="office-ctrl-btn" onclick="webOfficeMapZoomOut()" title="জুম আউট"
             style="width: 36px; height: 36px; border-radius: 10px; border: 1px solid #CFD8DC; background: #fff; color: #1B5E20; font-size: 15px; font-weight: 800; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.18);">-</button>
-          <button type="button" onclick="locateUserOnAgriOfficeMap()" title="আমার বর্তমান অবস্থান"
+          <button type="button" class="office-ctrl-btn" onclick="locateUserOnAgriOfficeMap()" title="আমার বর্তমান অবস্থান"
             style="width: 36px; height: 36px; border-radius: 10px; border: none; background: #0288D1; color: #fff; font-size: 15px; cursor: pointer; box-shadow: 0 3px 10px rgba(2,136,209,0.35);">
             <i class="fa-solid fa-location-crosshairs"></i>
           </button>
@@ -3848,11 +3911,21 @@
 
     <!-- AGRI OFFICE DETAIL SLIDE-UP CARD (Z-INDEX 99999) -->
     <div class="modal-overlay" id="webAgriOfficeDetailModal" onclick="closeWebAgriOfficeDetail()"
-      style="display: none; align-items: flex-end; justify-content: center; z-index: 99999 !important; background: rgba(0,0,0,0.45); backdrop-filter: blur(4px);">
+      style="display: none; align-items: flex-end; justify-content: center; z-index: 99999 !important; background: rgba(0,0,0,0.48); backdrop-filter: blur(5px);">
       <div class="modal-box" onclick="event.stopPropagation()"
-        style="width: 100%; max-width: 480px; border-radius: 22px 22px 0 0; padding: 20px 20px 26px 20px; background: #ffffff; box-shadow: 0 -8px 30px rgba(0,0,0,0.2); box-sizing: border-box;">
+        style="width: 100%; max-width: 480px; max-height: 86vh; overflow-y: auto; border-radius: 24px 24px 0 0; padding: 18px 20px 26px 20px; background: #ffffff; box-shadow: 0 -10px 36px rgba(0,0,0,0.22); box-sizing: border-box; animation: officeCardFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);">
         <div style="width: 42px; height: 4px; background: #CFD8DC; border-radius: 4px; margin: 0 auto 14px auto;"></div>
         <div id="webAgriOfficeDetailBody"></div>
+      </div>
+    </div>
+
+    <!-- OFFICER PHOTO LIGHTBOX PREVIEW -->
+    <div class="modal-overlay" id="webAgriOfficePhotoLightbox" onclick="closeWebOfficePhotoPreview()"
+      style="display: none; align-items: center; justify-content: center; z-index: 100050 !important; background: rgba(0,0,0,0.82); backdrop-filter: blur(6px); padding: 20px;">
+      <div onclick="event.stopPropagation()" style="position: relative; max-width: 360px; width: 100%; text-align: center;">
+        <button onclick="closeWebOfficePhotoPreview()" style="position: absolute; top: -14px; right: -10px; width: 34px; height: 34px; border-radius: 50%; border: none; background: #fff; color: #1B5E20; font-size: 16px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.3);">✕</button>
+        <img id="webAgriOfficeLightboxImg" src="" alt="Officer Photo" style="width: 100%; max-height: 70vh; object-fit: contain; border-radius: 16px; border: 3px solid #fff; background: #fff;" />
+        <div id="webAgriOfficeLightboxCaption" style="color: #fff; font-size: 13.5px; font-weight: 700; margin-top: 10px;"></div>
       </div>
     </div>
 
@@ -5881,9 +5954,32 @@
             <div style="position: relative;">
               <i class="fa-solid fa-envelope"
                 style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--primary); font-size: 16px;"></i>
-              <input type="email" id="fullForgotEmail" placeholder="example@gmail.com"
-                style="width: 100%; box-sizing: border-box; padding: 14px 14px 14px 42px; border-radius: 14px; border: 1px solid #CFD8DC; font-size: 15px; font-weight: normal; line-height: 1.2; font-family: inherit;">
+              <input type="email" id="fullForgotEmail" placeholder="আপনার নিবন্ধিত ইমেইল লিখুন"
+                style="width: 100%; box-sizing: border-box; padding: 14px 14px 14px 42px; border-radius: 14px; border: 1.2px solid #CFD8DC; background: #fff; color: var(--text-primary); font-size: 15px; font-weight: 500; line-height: 1.2; font-family: inherit;">
             </div>
+            <div style="margin-top: 8px;">
+              <a href="javascript:void(0)" onclick="toggleWebForgotPhoneSearch()"
+                style="font-size: 12.5px; color: #0F766E; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+                <i class="fa-solid fa-mobile-screen-button"></i>
+                <span>ইমেইল ভুলে গেছেন? মোবাইল নম্বর দিয়ে খুঁজুন</span>
+              </a>
+            </div>
+            <div id="webForgotPhoneSearchBox"
+              style="display: none; margin-top: 10px; background: #F0FDF4; border: 1px solid #86EFAC; border-radius: 14px; padding: 10px 12px; gap: 8px; align-items: center;">
+              <i class="fa-solid fa-phone" style="color: #0F766E; font-size: 15px;"></i>
+              <input type="tel" id="webForgotPhoneInput" placeholder="আপনার নিবন্ধিত মোবাইল নম্বর লিখুন"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();searchEmailByPhoneWeb();}"
+                style="flex: 1; border: none; outline: none; background: transparent; font-size: 13.5px; font-weight: 600; color: #1F2937;" />
+              <button type="button" onclick="searchEmailByPhoneWeb()"
+                style="background: linear-gradient(135deg, #0F766E, #10B981); color: #fff; border: none; padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 800; cursor: pointer;">
+                খুঁজুন
+              </button>
+            </div>
+          </div>
+
+          <div style="background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #065F46; line-height: 1.4;">
+            <i class="fa-solid fa-shield-halved" style="color: #0F766E; font-size: 15px; flex-shrink: 0;"></i>
+            <span>নির্দেশনা: প্রতি 1 ঘন্টায় সর্বোচ্চ 1 বার পাসওয়ার্ড রিসেট লিংক পাঠানো যাবে।</span>
           </div>
 
           <button type="button" onclick="executeFullForgotPassword()"
@@ -5897,6 +5993,68 @@
               style="font-size: 13.5px; color: var(--primary); font-weight: 700; text-decoration: none;">&larr; লগইন
               পেজে ফিরে যান</a>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL SCREEN: RESET PASSWORD PAGE (?action=reset_password&uid=...&token=...) -->
+  <div class="full-screen-page" id="resetPasswordPage" style="background: #F6FAF6; z-index: 100020; display: none; flex-direction: column;">
+    <div style="background: linear-gradient(135deg, #0F766E, #10B981); padding: 14px 18px; display: flex; align-items: center; gap: 12px; color: #fff; box-shadow: 0 4px 12px rgba(15,118,110,0.2);">
+      <button type="button" onclick="closeWebResetPasswordPage()"
+        style="background: rgba(255,255,255,0.2); border: none; color: #fff; width: 34px; height: 34px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+        <i class="fa-solid fa-arrow-left"></i>
+      </button>
+      <h2 style="font-size: 17px; font-weight: 800; margin: 0;">নতুন পাসওয়ার্ড সেট করুন</h2>
+    </div>
+
+    <div style="flex: 1; overflow-y: auto; padding: 20px 18px 48px 18px;">
+      <div style="max-width: 480px; margin: 0 auto;">
+        <img src="assets/images/Email%20template%20photo.jpg" onerror="this.src='pnglogo.png';"
+          style="width: 100%; max-height: 145px; object-fit: cover; border-radius: 18px; margin-bottom: 16px; box-shadow: 0 6px 18px rgba(15,118,110,0.14);" alt="কৃষি কথা" />
+
+        <div id="resetPageLockedEmailBox" style="display: none; align-items: center; gap: 8px; background: #E0F2F1; border: 1px solid #80CBC4; border-radius: 12px; padding: 10px 14px; margin-bottom: 16px; color: #0F766E; font-size: 13px; font-weight: 700;">
+          <i class="fa-solid fa-lock"></i>
+          <span id="resetPageLockedEmail"></span>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 16px;">
+          <!-- Colorful Field 1: নতুন পাসওয়ার্ড -->
+          <div style="background: linear-gradient(135deg, #ECFDF5, #FFFFFF); border: 1.6px solid #0F766E; border-radius: 18px; padding: 14px; box-shadow: 0 6px 18px rgba(16,185,129,0.12);">
+            <label style="display: block; font-size: 13px; font-weight: 800; color: #0F766E; margin-bottom: 6px;">নতুন পাসওয়ার্ড</label>
+            <div style="position: relative; display: flex; align-items: center;">
+              <i class="fa-solid fa-lock" style="color: #10B981; font-size: 15px; margin-right: 10px;"></i>
+              <input type="password" id="resetNewPasswordInput" oninput="updateWebResetPasswordIndicators()" placeholder="কমপক্ষে 6 অক্ষর লিখুন..."
+                style="flex: 1; border: none; outline: none; background: transparent; font-size: 14.5px; font-weight: 600; color: #1F2937;" />
+              <button type="button" onclick="toggleWebResetEye('resetNewPasswordInput', this)" style="background: none; border: none; color: #0F766E; cursor: pointer; font-size: 15px;">
+                <i class="fa-regular fa-eye-slash"></i>
+              </button>
+            </div>
+            <div style="height: 5px; background: #D1FAE5; border-radius: 4px; margin-top: 10px; overflow: hidden;">
+              <div id="resetPassLenBar" style="height: 100%; width: 0%; background: #F59E0B; transition: width 0.2s, background 0.2s;"></div>
+            </div>
+            <div id="resetPassLenLabel" style="font-size: 11.5px; font-weight: 700; color: #D97706; margin-top: 5px;">কমপক্ষে 6 অক্ষর প্রয়োজন (0/6)</div>
+          </div>
+
+          <!-- Colorful Field 2: পাসওয়ার্ড নিশ্চিত করুন -->
+          <div id="resetConfirmCard" style="background: linear-gradient(135deg, #ECFEFF, #FFFFFF); border: 1.6px solid #0891B2; border-radius: 18px; padding: 14px; box-shadow: 0 6px 18px rgba(8,145,178,0.12);">
+            <label style="display: block; font-size: 13px; font-weight: 800; color: #0E7490; margin-bottom: 6px;">পাসওয়ার্ড নিশ্চিত করুন</label>
+            <div style="position: relative; display: flex; align-items: center;">
+              <i class="fa-solid fa-shield-halved" style="color: #0891B2; font-size: 15px; margin-right: 10px;"></i>
+              <input type="password" id="resetConfirmPasswordInput" oninput="updateWebResetPasswordIndicators()" placeholder="পুনরায় নতুন পাসওয়ার্ড লিখুন..."
+                style="flex: 1; border: none; outline: none; background: transparent; font-size: 14.5px; font-weight: 600; color: #1F2937;" />
+              <button type="button" onclick="toggleWebResetEye('resetConfirmPasswordInput', this)" style="background: none; border: none; color: #0E7490; cursor: pointer; font-size: 15px;">
+                <i class="fa-regular fa-eye-slash"></i>
+              </button>
+            </div>
+            <div id="resetPassMatchLabel" style="font-size: 11.5px; font-weight: 700; margin-top: 6px; display: none;"></div>
+          </div>
+
+          <button type="button" onclick="submitWebNewResetPassword()"
+            style="width: 100%; padding: 15px; border-radius: 16px; border: none; background: linear-gradient(135deg, #0F766E, #10B981); color: #fff; font-size: 15.5px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 6px 18px rgba(16,185,129,0.35);">
+            <i class="fa-solid fa-circle-check"></i>
+            <span>পাসওয়ার্ড পরিবর্তন করুন</span>
+          </button>
         </div>
       </div>
     </div>
@@ -7580,32 +7738,26 @@
           </div>
         </div>
 
-        <!-- ২. লঞ্চ ও চিন্তন অর্ব ফেজ (Launch & Thinking Orb Phase - অ্যানিমেশন বড় ও ফিট) -->
+        <!-- ২. ফুল-স্ক্রিন লোডিং / ইমেজ লেজার স্ক্যানিং ফেজ (বটম নেভিগেশন বার হাইড রাখে) -->
         <div id="diseasePhaseThinking"
-          style="display: none; height: 100%; min-height: 480px; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px;">
-          <!-- গ্লোয়িং ডটেড অরগানিক অর্ব অ্যানিমেশন -->
-          <div
-            style="position: relative; width: 220px; height: 220px; display: flex; align-items: center; justify-content: center;">
-            <!-- ব্যাকগ্রাউন্ড গ্লো হ্যালো -->
-            <div
-              style="position: absolute; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(46,125,50,0.28) 0%, rgba(129,199,132,0.14) 45%, transparent 75%); animation: pulseOrb 2.2s ease-in-out infinite alternate;">
+          style="display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 99990 !important; background: rgba(246, 250, 246, 0.96); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; box-sizing: border-box;">
+          <!-- AI Image Laser Scanning Card (Shown when image is uploaded) -->
+          <div id="diseaseImageScanCard" style="display: none; flex-direction: column; align-items: center;">
+            <div style="position: relative; width: 230px; height: 230px; border-radius: 22px; overflow: hidden; border: 2px solid #00897B; box-shadow: 0 0 24px rgba(0, 137, 123, 0.28);">
+              <img id="diseaseScanPreviewImg" src="" alt="Scanning" style="width: 100%; height: 100%; object-fit: cover;" />
+              <div style="position: absolute; inset: 0; background: rgba(27, 94, 32, 0.16); pointer-events: none;"></div>
+              <div style="position: absolute; top: 10px; left: 10px; width: 22px; height: 22px; border-top: 3px solid #69F0AE; border-left: 3px solid #69F0AE;"></div>
+              <div style="position: absolute; top: 10px; right: 10px; width: 22px; height: 22px; border-top: 3px solid #69F0AE; border-right: 3px solid #69F0AE;"></div>
+              <div style="position: absolute; bottom: 10px; left: 10px; width: 22px; height: 22px; border-bottom: 3px solid #69F0AE; border-left: 3px solid #69F0AE;"></div>
+              <div style="position: absolute; bottom: 10px; right: 10px; width: 22px; height: 22px; border-bottom: 3px solid #69F0AE; border-right: 3px solid #69F0AE;"></div>
+              <div class="ai-laser-line"></div>
             </div>
-            <!-- ৩ডি রোটেটিং ডটেড রিংস -->
-            <div
-              style="position: absolute; width: 180px; height: 180px; border-radius: 50%; border: 2.5px dotted #69F0AE; animation: spinOrb 6s linear infinite; box-shadow: 0 0 20px rgba(105,240,174,0.4);">
-            </div>
-            <div
-              style="position: absolute; width: 150px; height: 150px; border-radius: 50%; border: 2.5px dotted #2E7D32; animation: spinOrbRev 8s linear infinite;">
-            </div>
-            <!-- সেন্ট্রাল কোর ও বড় ফিট অ্যানিমেটেড লোগো (কমপক্ষে 110x110, এখানে 130x130) -->
-            <div
-              style="width: 130px; height: 130px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); border: 2px solid #2E7D32; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 20px rgba(46,125,50,0.25); z-index: 2; overflow: hidden;">
-              <lottie-player src="assets/animation/AI%20chatbot.json" background="transparent" speed="1"
-                style="width: 120px; height: 120px;" loop autoplay>
-                <img src="assets/icons/pnglogo.png" alt="লোগো" style="width: 80px; height: 80px; object-fit: contain;"
-                  onerror="this.src='assets/icons/appicon.png';">
-              </lottie-player>
-            </div>
+          </div>
+          <!-- ক্লিন Lottie অ্যানিমেশন (বৃত্ত/রিং/বর্ডার ছাড়া) -->
+          <div id="diseaseOrbThinkingBox"
+            style="display: flex; align-items: center; justify-content: center; width: 180px; height: 180px; background: transparent; border: none; box-shadow: none;">
+            <div id="krishiAiLottieContainer"
+              style="width: 180px; height: 180px; background: transparent; border: none; box-shadow: none;"></div>
           </div>
 
           <div style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 24px;">
@@ -7753,9 +7905,9 @@
         </div>
       </div>
 
-      <!-- ১. এআই ইনপুট বার উপরে তোলা (bottom: 96px) ও অটো-গ্রো ৪ লাইন পর্যন্ত টেক্সট এরিয়া (4-Line Auto Grow) -->
+      <!-- প্রশস্ত ও উঁচু মাল্টি-লাইন ইনপুট কার্ড (নিচের ফিক্সড মেনুবার থেকে যথেষ্ট উপরে) -->
       <div id="diseaseInputCapsuleContainer"
-        style="position: absolute; bottom: 96px; left: 0; right: 0; padding: 6px 12px 8px 12px; z-index: 20; pointer-events: auto;">
+        style="position: absolute; bottom: 112px; left: 0; right: 0; padding: 6px 14px 10px 14px; z-index: 20; pointer-events: auto;">
         <!-- ২. কৃষিবহির্ভূত প্রশ্নে রেট লিমিট ও ১ ঘণ্টার সাময়িক লক নোটিশ কার্ড -->
         <div id="webLockoutAlertBanner"
           style="display: none; background: #FFEBEE; border: 1.2px solid #FFCDD2; border-radius: 16px; padding: 10px 14px; margin-bottom: 8px; box-shadow: 0 4px 12px rgba(211,47,47,0.08); align-items: center; gap: 10px;">
@@ -7783,33 +7935,31 @@
         <input type="file" id="webDiseaseGalleryInput" accept="image/*" style="display: none;"
           onchange="handleWebDiseaseFileSelect(event)">
 
-        <!-- ফ্রস্টেড গ্লাস ইনপুট পিল (উল্লম্ব কেন্দ্রে সারিবদ্ধ বাটন ও ৪-লাইন অটো এক্সপ্যান্ড) -->
+        <!-- বড় মাল্টি-লাইন ইনপুট কার্ড (উপরে প্রশ্ন লেখার প্রশস্ত ঘর ও নিচে অ্যাকশন বার) -->
         <div id="webInputCapsulePill"
-          style="background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1.4px solid #C8E6C9; border-radius: 28px; padding: 6px 12px; display: flex; align-items: center; box-shadow: 0 6px 20px rgba(46,125,50,0.14);">
-          <!-- ১. সরাসরি ক্যামেরা বাটন -->
-          <button type="button" id="btnDiseaseCameraDirect" onclick="triggerWebDiseaseCapture()" title="ক্যামেরা"
-            style="width: 36px; height: 36px; border-radius: 50%; background: #E8F5E9; border: none; color: #2E7D32; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-            <i class="fa-solid fa-camera"></i>
-          </button>
-          <div style="width: 4px;"></div>
-          <!-- ২. পাশে গ্যালারি বাটন -->
-          <button type="button" id="btnDiseaseMediaPlus" onclick="triggerWebDiseaseUpload()"
-            title="গ্যালারি থেকে ছবি নিন"
-            style="width: 36px; height: 36px; border-radius: 50%; background: #F1F8E9; border: none; color: #2E7D32; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-            <i class="fa-regular fa-image"></i>
-          </button>
-          <div style="width: 8px;"></div>
-          <!-- টেক্সট ইনপুট (Auto-grow up to 4 lines) -->
-          <textarea id="webDiseaseSymptoms" rows="1" placeholder="ফসলের সমস্যা বা প্রশ্ন লিখুন..."
-            style="flex: 1; border: none; outline: none; background: transparent; font-size: 13.5px; font-weight: 600; color: var(--text-primary); font-family: inherit; resize: none; min-height: 24px; max-height: 96px; line-height: 1.4; padding: 4px 0; overflow-y: hidden;"
+          style="background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1.5px solid #2E7D32; border-radius: 20px; padding: 12px 14px 10px 14px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; box-shadow: 0 8px 24px rgba(46,125,50,0.16);">
+          <textarea id="webDiseaseSymptoms" rows="3" placeholder="ফসলের সমস্যা বা কৃষি বিষয়ক প্রশ্ন বিস্তারিত লিখুন..."
+            style="width: 100%; border: none; outline: none; background: transparent; font-size: 14px; font-weight: 600; color: var(--text-primary); font-family: inherit; resize: none; min-height: 92px; max-height: 150px; line-height: 1.45; padding: 2px 0; overflow-y: auto; box-sizing: border-box;"
             oninput="autoGrowDiseaseInput(this); checkDiseaseInputValidity();"
             onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); startDiseaseAnalysisWeb(); }"></textarea>
-          <div style="width: 6px;"></div>
-          <!-- ভাইব্রেন্ট গ্রিন সেন্ড/বিশ্লেষণ বাটন -->
-          <button type="button" id="btnAnalyzeDisease" onclick="startDiseaseAnalysisWeb()"
-            style="width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, #2E7D32, #1B5E20); border: none; color: white; font-size: 17px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 4px 10px rgba(46,125,50,0.3); transition: 0.2s;">
-            <i class="fa-solid fa-arrow-up"></i>
-          </button>
+          <div style="display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #EEF3EE; padding-top: 8px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <button type="button" id="btnDiseaseCameraDirect" onclick="triggerWebDiseaseCapture()" title="ক্যামেরা"
+                style="width: 38px; height: 38px; border-radius: 12px; background: #E8F5E9; border: none; color: #2E7D32; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+                <i class="fa-solid fa-camera"></i>
+              </button>
+              <button type="button" id="btnDiseaseMediaPlus" onclick="triggerWebDiseaseUpload()"
+                title="গ্যালারি থেকে ছবি নিন"
+                style="width: 38px; height: 38px; border-radius: 12px; background: #F1F8E9; border: none; color: #2E7D32; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+                <i class="fa-regular fa-image"></i>
+              </button>
+            </div>
+            <button type="button" id="btnAnalyzeDisease" onclick="startDiseaseAnalysisWeb()"
+              style="height: 38px; padding: 0 18px; border-radius: 12px; background: linear-gradient(135deg, #2E7D32, #00897B); border: none; color: white; font-size: 13.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(46,125,50,0.3); transition: 0.2s;">
+              <span>পাঠান</span>
+              <i class="fa-solid fa-paper-plane" style="font-size: 12.5px;"></i>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -7825,11 +7975,21 @@
       <div
         style="background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); padding: 12px 14px; border-bottom: 1.2px solid #E8F5E9; display: flex; align-items: center; justify-content: space-between; z-index: 10;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <button type="button" onclick="closeModal('diseaseHistoryModal')"
+          <button type="button" onclick="closeDiseaseHistoryModal()"
             style="background: none; border: none; font-size: 18px; color: var(--text-primary); cursor: pointer; padding: 4px;">
             <i class="fa-solid fa-arrow-left"></i>
           </button>
-          <div style="font-size: 18px; font-weight: 800; color: #1B5E20;">হিস্ট্রি</div>
+          <div style="font-size: 18px; font-weight: 800; color: #1B5E20;">আমার হিস্ট্রি</div>
+        </div>
+      </div>
+
+      <!-- সার্চ ও তারিখ ফিল্টার (Client-side, 0 extra Firestore reads) -->
+      <div style="padding: 10px 12px 6px 12px; background: #F6FAF6;">
+        <div style="position: relative;">
+          <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 12px; top: 11px; color: #2E7D32; font-size: 13.5px;"></i>
+          <input type="text" id="webDiseaseHistorySearchInput" oninput="renderWebFullHistory()"
+            placeholder="রোগের নাম, প্রশ্ন বা তারিখ খুঁজুন (যেমন: 28 নভেম্বর, ধান)..."
+            style="width: 100%; padding: 9px 12px 9px 36px; border-radius: 12px; border: 1px solid #C8E6C9; font-size: 12.5px; background: #fff; box-sizing: border-box; outline: none;" />
         </div>
       </div>
 
@@ -10059,15 +10219,34 @@
       }
     }
 
-    // ডুয়াল ডাটাবেজ: লগইন ইউজারের জন্য ক্লাউড ফায়ারস্টোর (Firestore StreamBuilder সমতুল্য)
+    // ডুয়াল ডাটাবেজ: লগইন ইউজারের জন্য ক্লাউড ফায়ারস্টোর (users/{uid}/disease_detection_history)
     function savePrescriptionToUserFirestore(userId, prescription) {
       if (!userId || !prescription) return;
       try {
         if (typeof db !== 'undefined' && db) {
-          db.collection('users').doc(userId).collection('krishimate_history').doc(prescription.id).set(prescription, { merge: true })
+          // কখনোই বড় Base64 Firestore-এ সেভ করবে না; কেবল Public R2 URL (বা '') সেভ করবে
+          const rawImg = String(prescription.imageUrl || '').trim();
+          const safeImageUrl = rawImg.startsWith('http') ? rawImg : '';
+          const cleanDoc = {
+            ...prescription,
+            id: prescription.id,
+            userId: userId,
+            question: prescription.user_query || prescription.question || '',
+            category: prescription.plant_name || prescription.category || 'সাধারণ কৃষি',
+            title: prescription.disease_name || prescription.title || '',
+            answer: Array.isArray(prescription.causes_and_symptoms) && prescription.causes_and_symptoms.length > 0
+              ? prescription.causes_and_symptoms.join('\n')
+              : (prescription.answer || ''),
+            imageUrl: safeImageUrl,
+            user_image_thumb: safeImageUrl || null,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            createdAtMs: prescription.createdAtMs || Date.now(),
+            isDeletedByUser: false
+          };
+          db.collection('users').doc(userId).collection('disease_detection_history').doc(prescription.id).set(cleanDoc, { merge: true })
+            .catch(err => console.warn('Firestore disease_detection_history sync note:', err));
+          db.collection('users').doc(userId).collection('krishimate_history').doc(prescription.id).set(cleanDoc, { merge: true })
             .catch(err => console.warn('Firestore user history sync note:', err));
-          db.collection('disease_prescriptions').doc(prescription.id).set(prescription, { merge: true })
-            .catch(err => console.warn('Firestore global history sync note:', err));
         }
       } catch (e) {
         console.warn('Firestore save error:', e);
@@ -10325,93 +10504,190 @@
       return false;
     }
 
-    function openDiseaseHistoryModal() {
-      renderWebFullHistory();
-      openModal('diseaseHistoryModal');
+    let webDiseaseHistoryUnsub = null;
+
+    function formatBanglaFullDateTime(tsMs) {
+      const d = tsMs ? new Date(Number(tsMs)) : new Date();
+      if (isNaN(d.getTime())) return '';
+      const weekdays = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+      const months = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+      const wd = weekdays[d.getDay()];
+      const m = months[d.getMonth()];
+      const hr = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+      const min = String(d.getMinutes()).padStart(2, '0');
+      const amPm = d.getHours() >= 12 ? 'PM' : 'AM';
+      return `${wd}, ${d.getDate()} ${m} ${d.getFullYear()} • ${String(hr).padStart(2, '0')}:${min} ${amPm}`;
     }
 
-    // ৪. পরিচ্ছন্ন হিস্ট্রি পেজ রেন্ডারিং (Clean History Page: জটিলতা মুক্ত)
+    function getActiveDiseaseUser() {
+      const u = (typeof getBiometricActiveUser === 'function') ? getBiometricActiveUser() : null;
+      if (u && u.uid && !String(u.uid).startsWith('guest_')) return u;
+      return null;
+    }
+
+    function openDiseaseHistoryModal() {
+      const activeUser = getActiveDiseaseUser();
+      if (!activeUser) {
+        showGlobalPopup({
+          title: 'লগইন প্রয়োজন',
+          message: 'রোগ শনাক্ত AI ব্যবহার করতে এবং আপনার শনাক্তকরণের হিস্ট্রি সংরক্ষণ করতে অনুগ্রহ করে প্রথমে আপনার একাউন্টে লগইন করুন।',
+          btnText: 'লগইন করুন',
+          secondaryBtnText: 'বাতিল',
+          type: 'warning',
+          onConfirm: () => {
+            closeModal('diseaseScannerModal');
+            if (typeof openAuthModal === 'function') openAuthModal('login');
+          }
+        });
+        return;
+      }
+
+      openModal('diseaseHistoryModal');
+      if (webDiseaseHistoryUnsub) {
+        try { webDiseaseHistoryUnsub(); } catch (_) {}
+        webDiseaseHistoryUnsub = null;
+      }
+
+      if (typeof db !== 'undefined' && db) {
+        webDiseaseHistoryUnsub = db.collection('users')
+          .doc(activeUser.uid)
+          .collection('disease_detection_history')
+          .limit(25)
+          .onSnapshot(snap => {
+            if (typeof window.logFirestoreRead === 'function') {
+              window.logFirestoreRead('Disease History (users/' + activeUser.uid + ')', snap.size);
+            }
+            const cloudItems = [];
+            snap.forEach(doc => {
+              const d = doc.data() || {};
+              if (d.isDeletedByUser !== true) {
+                const ms = Number(d.createdAtMs || (d.createdAt?.seconds ? d.createdAt.seconds * 1000 : Date.now()));
+                cloudItems.push({
+                  ...d,
+                  id: doc.id,
+                  createdAtMs: ms,
+                  date: formatBanglaFullDateTime(ms)
+                });
+              }
+            });
+            cloudItems.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+            webPrescriptionHistory = cloudItems;
+            saveWebHistoryToStorage();
+            renderWebFullHistory();
+          }, err => {
+            console.warn('Disease history snapshot error:', err);
+            renderWebFullHistory();
+          });
+      } else {
+        renderWebFullHistory();
+      }
+    }
+
+    function closeDiseaseHistoryModal() {
+      if (webDiseaseHistoryUnsub) {
+        try { webDiseaseHistoryUnsub(); } catch (_) {}
+        webDiseaseHistoryUnsub = null;
+      }
+      closeModal('diseaseHistoryModal');
+    }
+
+    // ৪. পরিচ্ছন্ন হিস্ট্রি পেজ রেন্ডারিং (সর্বশেষ হিস্ট্রি সবার উপরে + সার্চ ফিল্টার + পূর্ণ বাংলা তারিখ)
     function renderWebFullHistory() {
-      // ৩. ফিক্সড স্টিকি লগইন সতর্কবার্তা ব্যানার টগল
       const banner = document.getElementById('diseaseHistoryStickyLoginBanner');
       if (banner) {
-        banner.style.display = isWebUserLoggedIn() ? 'none' : 'block';
+        banner.style.display = getActiveDiseaseUser() ? 'none' : 'block';
       }
 
       const container = document.getElementById('diseaseHistoryFullList');
       if (!container) return;
 
-      const activeList = (webPrescriptionHistory || []).filter(item => !item.isDeletedByUser);
+      const q = (document.getElementById('webDiseaseHistorySearchInput')?.value || '').trim().toLowerCase();
+      const activeList = (webPrescriptionHistory || [])
+        .filter(item => !item.isDeletedByUser)
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0))
+        .filter(item => {
+          if (!q) return true;
+          const dateLabel = item.createdAtMs ? formatBanglaFullDateTime(item.createdAtMs) : (item.date || '');
+          const hay = `${item.disease_name || item.title || ''} ${item.plant_name || item.category || ''} ${item.user_query || item.question || ''} ${dateLabel}`.toLowerCase();
+          return hay.includes(q);
+        });
 
       if (activeList.length === 0) {
         container.innerHTML = `
           <div style="text-align: center; padding: 60px 20px; font-size: 16px; font-weight: 700; color: var(--text-secondary);">
-            পূর্বে কোনো হিস্ট্রি পাওয়া যায়নি
+            এখনো কোনো রোগ শনাক্তকরণের হিস্ট্রি নেই
           </div>
         `;
         return;
       }
 
-      container.innerHTML = activeList.map((item) => `
-        <div onclick="openHistoryItemDetails('${item.id}')" style="background: white; border: 1.2px solid #C8E6C9; border-radius: 16px; padding: 12px; margin-bottom: 8px; width: 100%; box-sizing: border-box; box-shadow: 0 3px 8px rgba(46,125,50,0.05); cursor: pointer; transition: transform 0.15s ease;">
+      container.innerHTML = activeList.map((item) => {
+        const thumbUrl = String(item.imageUrl || item.user_image_thumb || '').trim();
+        const dateStr = item.createdAtMs ? formatBanglaFullDateTime(item.createdAtMs) : (item.date || '');
+        const safeId = (item.id || '').replace(/'/g, "\\'");
+        return `
+        <div onclick="openHistoryItemDetails('${safeId}')" style="background: white; border: 1.2px solid #C8E6C9; border-radius: 16px; padding: 12px; margin-bottom: 10px; width: 100%; box-sizing: border-box; box-shadow: 0 3px 8px rgba(46,125,50,0.05); cursor: pointer; transition: transform 0.15s ease;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #558B2F; font-weight: 600;">
-              <i class="fa-regular fa-calendar" style="font-size: 12px;"></i>
-              <span>${item.date || 'আজ, ০৪ নভেম্বর ২০২৬'}</span>
+            <div style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #1B5E20; background: #F1F8E9; padding: 3px 8px; border-radius: 8px; font-weight: 700;">
+              <i class="fa-regular fa-calendar" style="font-size: 11.5px;"></i>
+              <span>${dateStr}</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
-              <button type="button" onclick="event.stopPropagation(); deleteWebPrescription('${item.id}')" title="হিস্ট্রি মুছে ফেলুন" style="background: none; border: none; color: #E57373; cursor: pointer; padding: 4px; font-size: 14px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;">
+              <button type="button" onclick="event.stopPropagation(); deleteWebPrescription('${safeId}')" title="হিস্ট্রি মুছে ফেলুন" style="background: none; border: none; color: #E57373; cursor: pointer; padding: 4px; font-size: 14px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;">
                 <i class="fa-regular fa-trash-can"></i>
               </button>
               <i class="fa-solid fa-chevron-right" style="font-size: 12px; color: #81C784;"></i>
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-            <span style="font-size: 11.5px; font-weight: 800; color: #1B5E20; background: #E8F5E9; padding: 2px 8px; border-radius: 6px; border: 0.8px solid #A5D6A7;">
-              ${item.plant_name}
-            </span>
-            <div style="font-size: 14px; font-weight: 800; color: #1B5E20; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${item.disease_name}
+          <div style="display: flex; align-items: center; gap: 10px;">
+            ${thumbUrl ? `<img src="${thumbUrl}" onerror="this.style.display='none'" style="width: 50px; height: 50px; border-radius: 10px; object-fit: cover; border: 1px solid #C8E6C9; flex-shrink: 0;" />` : ''}
+            <div style="flex: 1; min-width: 0;">
+              <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px; flex-wrap: wrap;">
+                <span style="font-size: 11px; font-weight: 800; color: #1B5E20; background: #E8F5E9; padding: 2px 8px; border-radius: 6px; border: 0.8px solid #A5D6A7;">
+                  ${item.plant_name || item.category || 'কৃষি'}
+                </span>
+                <div style="font-size: 14px; font-weight: 800; color: #1B5E20; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  ${item.disease_name || item.title || ''}
+                </div>
+              </div>
+              <div style="font-size: 12px; color: #37474F; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+                ${item.user_query || item.question || ''}
+              </div>
             </div>
           </div>
-          <div style="font-size: 12px; color: #37474F; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
-            ${item.user_query || (item.organic_cures && item.organic_cures[0] ? item.organic_cures[0] : (item.causes_and_symptoms ? item.causes_and_symptoms[0] : item.disease_name))}
-          </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
-    async function deleteWebPrescription(id) {
-      if (!confirm('আপনি কি এই প্রেসক্রিপশনটি হিস্ট্রি থেকে মুছে ফেলতে চান? এটি আর আপনার তালিকায় প্রদর্শিত হবে না।')) return;
-      const target = webPrescriptionHistory.find(x => x.id === id);
-      if (target) {
-        target.isDeletedByUser = true;
-      }
-      saveWebHistoryToStorage();
-      renderWebPrescriptionHistory();
-
-      try {
-        const loggedUserStr = localStorage.getItem('krishi_kotha_cached_user');
-        let uid = null;
-        if (loggedUserStr) {
-          const u = JSON.parse(loggedUserStr);
-          if (u && u.uid && !u.uid.startsWith('guest_')) uid = u.uid;
-        }
-        if (window.firebase && firebase.firestore) {
-          const db = firebase.firestore();
-          if (uid) {
-            await db.collection('users').doc(uid).collection('krishimate_history').doc(id).set({
-              isDeletedByUser: true
-            }, { merge: true });
+    function deleteWebPrescription(id) {
+      showGlobalPopup({
+        title: 'হিস্ট্রি মুছে ফেলুন',
+        message: 'আপনি কি এই প্রেসক্রিপশনটি হিস্ট্রি থেকে মুছে ফেলতে চান?',
+        btnText: 'হ্যাঁ, মুছুন',
+        secondaryBtnText: 'বাতিল',
+        type: 'warning',
+        onConfirm: async () => {
+          const target = webPrescriptionHistory.find(x => x.id === id);
+          if (target) target.isDeletedByUser = true;
+          saveWebHistoryToStorage();
+          renderWebFullHistory();
+          try {
+            const activeUser = getActiveDiseaseUser();
+            if (activeUser && typeof db !== 'undefined' && db) {
+              await db.collection('users').doc(activeUser.uid).collection('disease_detection_history').doc(id).set({
+                isDeletedByUser: true
+              }, { merge: true });
+            }
+          } catch (e) {
+            console.warn('Soft delete cloud sync note:', e);
           }
-          await db.collection('disease_prescriptions').doc(id).set({
-            isDeletedByUser: true
-          }, { merge: true });
         }
-      } catch (e) {
-        console.warn('Soft delete cloud sync note:', e);
-      }
+      });
     }
+
+    window.openDiseaseHistoryModal = openDiseaseHistoryModal;
+    window.closeDiseaseHistoryModal = closeDiseaseHistoryModal;
 
     function openHistoryItemDetails(id) {
       const item = webPrescriptionHistory.find(x => x.id === id);
@@ -10658,8 +10934,90 @@
       }
     }
 
-    // ৩. ডায়নামিক Gemini API রেসপন্স কল (Dynamic gemini-3.1-flash-lite)
+    function parseAgriAiResponse(rawText) {
+      let clean = String(rawText || '')
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/, '')
+        .replace(/```\s*$/, '')
+        .trim();
+      const firstBrace = clean.indexOf('{');
+      const lastBrace = clean.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace !== -1 && lastBrace >= firstBrace) {
+        clean = clean.substring(firstBrace, lastBrace + 1);
+      }
+      return JSON.parse(clean);
+    }
+
+    let krishiAiLottieInstance = null;
+    let krishiAiLottieCachedData = null;
+
+    async function startKrishiAiLottie() {
+      const container = document.getElementById('krishiAiLottieContainer');
+      if (!container || typeof lottie === 'undefined') return;
+      stopKrishiAiLottie();
+
+      if (!krishiAiLottieCachedData) {
+        const candidates = [
+          'assets/animation/AI%20chatbot.json',
+          '../assets/animation/AI%20chatbot.json',
+          '/assets/animation/AI%20chatbot.json'
+        ];
+        for (const p of candidates) {
+          try {
+            const res = await fetch(p);
+            if (res.ok) {
+              krishiAiLottieCachedData = await res.json();
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+
+      if (krishiAiLottieCachedData) {
+        krishiAiLottieInstance = lottie.loadAnimation({
+          container: container,
+          renderer: 'svg',
+          loop: true,
+          autoplay: true,
+          animationData: krishiAiLottieCachedData
+        });
+      } else {
+        krishiAiLottieInstance = lottie.loadAnimation({
+          container: container,
+          renderer: 'svg',
+          loop: true,
+          autoplay: true,
+          path: 'assets/animation/AI%20chatbot.json'
+        });
+      }
+    }
+
+    function stopKrishiAiLottie() {
+      if (krishiAiLottieInstance) {
+        try { krishiAiLottieInstance.destroy(); } catch (_) {}
+        krishiAiLottieInstance = null;
+      }
+    }
+
+    // ৩. ডায়নামিক Gemini API রেসপন্স কল (Single-Call Structured JSON Gatekeeper)
     async function startDiseaseAnalysisWeb() {
+      // ১. বাধ্যতামূলক লগইন চেক (Unified Auth Check)
+      const activeUser = getActiveDiseaseUser();
+      if (!activeUser) {
+        showGlobalPopup({
+          title: 'লগইন প্রয়োজন',
+          message: 'রোগ শনাক্ত AI ব্যবহার করতে এবং আপনার শনাক্তকরণের হিস্ট্রি সংরক্ষণ করতে অনুগ্রহ করে প্রথমে আপনার একাউন্টে লগইন করুন।',
+          btnText: 'লগইন করুন',
+          secondaryBtnText: 'বাতিল',
+          type: 'warning',
+          onConfirm: () => {
+            closeModal('diseaseScannerModal');
+            if (typeof openAuthModal === 'function') openAuthModal('login');
+          }
+        });
+        return;
+      }
+
       // ২. চ্যাট লক স্ট্যাটাস যাচাই
       const lockout = checkWebLockoutStatus();
       if (lockout.isLocked) {
@@ -10670,15 +11028,42 @@
 
       const symptoms = document.getElementById('webDiseaseSymptoms')?.value?.trim() || '';
       if (!webSelectedDiseaseFile && symptoms.length === 0) {
-        alert('অনুগ্রহ করে আক্রান্ত পাতার ছবি দিন অথবা লক্ষণসমূহ লিখুন।');
+        showGlobalPopup({
+          title: 'তথ্য দিন',
+          message: 'অনুগ্রহ করে কৃষি বিষয়ক প্রশ্ন লিখুন অথবা আক্রান্ত ফসলের ছবি যুক্ত করুন।',
+          btnText: 'ঠিক আছে',
+          type: 'warning'
+        });
         return;
       }
 
       // ৩. কঠোর কৃষি প্রশ্ন যাচাই (Strict Agro Question Validation)
       if (!isWebAgroQuestion(symptoms, webSelectedDiseaseFile !== null)) {
-        openModal('krishimateUnauthorizedModal');
+        showGlobalPopup({
+          title: 'কৃষি বিষয়ক প্রশ্ন নয়',
+          message: 'দুঃখিত! আপনার প্রশ্ন বা ছবিটি কৃষি বিষয়ক নয়। অনুগ্রহ করে শুধুমাত্র ফসল, গাছের রোগ, পোকামাকড়, সার, মাটি বা কৃষি সম্পর্কিত প্রশ্ন ও ছবি দিন।',
+          btnText: 'ঠিক আছে',
+          type: 'warning'
+        });
         return;
       }
+
+      const scanCard = document.getElementById('diseaseImageScanCard');
+      const scanImg = document.getElementById('diseaseScanPreviewImg');
+      const orbBox = document.getElementById('diseaseOrbThinkingBox');
+      const hasImage = !!(webSelectedDiseaseFile && webSelectedDiseaseDataUrl);
+
+      if (hasImage) {
+        if (scanImg) scanImg.src = webSelectedDiseaseDataUrl;
+        if (scanCard) scanCard.style.display = 'flex';
+        if (orbBox) orbBox.style.display = 'none';
+        stopKrishiAiLottie();
+      } else {
+        if (scanCard) scanCard.style.display = 'none';
+        if (orbBox) orbBox.style.display = 'flex';
+        startKrishiAiLottie();
+      }
+      document.body.classList.add('krishi-hide-bottom-nav');
 
       // ১. ইনপুট পিল ও আইডল হাইড করে লঞ্চ ও সেন্ট্রাল থিংকিং অর্ব সক্রিয় করা
       const idleEl = document.getElementById('diseasePhaseIdle');
@@ -10698,7 +11083,7 @@
       let statusMessages;
       if (webSelectedDiseaseFile) {
         statusMessages = [
-          'ছবি ও লক্ষণ বিশ্লেষণ করা হচ্ছে...',
+          'ছবি স্ক্যান ও ফসলের রোগ বিশ্লেষণ হচ্ছে...',
           'উদ্ভিদের অঙ্গ ও লক্ষণ শনাক্ত হচ্ছে...',
           'কার্যকর কৃষি ব্যবস্থাপনা তৈরি হচ্ছে...',
           'পরামর্শ চূড়ান্ত হচ্ছে...'
@@ -10748,53 +11133,44 @@
           };
         }
 
-        const promptText = `তুমি বাংলাদেশ কৃষি গবেষণা ইনস্টিটিউট (BARI) মানসম্মত প্রধান উদ্ভিদ রোগ বিশেষজ্ঞ এবং "KrishiMate AI"।
+        const promptText = `তুমি "কৃষি কথা" অ্যাপের একজন দক্ষ বাংলাদেশি কৃষি বিশেষজ্ঞ ও ফসল রোগ শনাক্তকারী AI (BARI/DAE মানসম্মত)।
 
-*** কঠোর অলঙ্ঘনীয় গার্ডরেল (Strict Guardrails) ***
+কঠোর যাচাইকরণ নিয়ম (STRICT SINGLE-CALL VALIDATION RULE):
+1. প্রথমে যাচাই করো ইউজারের প্রশ্ন (এবং সংযুক্ত ছবি, যদি থাকে) আসলেই কৃষি বিষয়ক কি না।
+   - কৃষি বিষয়ক বলতে বোঝায়: ফসল, গাছপালা, পাতা, ফল, সবজি, বীজ, ফসলের রোগ, পোকামাকড়, আগাছা, মাটি, সার, কীটনাশক, বালাইনাশক, সেচ, আবহাওয়া ও চাষাবাদ, ফসল সংরক্ষণ, কৃষি যন্ত্রপাতি, কৃষি IoT/প্রযুক্তি, গবাদিপশু, হাঁস-মুরগি ও মৎস্য চাষ।
+   - অকৃষি বিষয়ক বলতে বোঝায়: সাধারণ গল্প, রাজনীতি, খেলাধুলা, মুভি, গান, কোডিং, অঙ্ক, মানুষের সেলফি/পোর্ট্রেট, গাড়ি, মোবাইল, ডকুমেন্ট বা কৃষির সাথে সম্পর্কহীন যেকোনো প্রশ্ন বা ছবি।
+2. যদি প্রশ্ন বা ছবি কৃষি বিষয়ক না হয়, তবে কোনো উত্তর দিবে না—শুধুমাত্র "isAgriculture": false, "is_non_agri": true${webSelectedDiseaseFile ? ', "is_not_plant_image": true' : ''} এবং "warningMessage"-এ বিনয়ী বাংলা ওয়ার্নিং মেসেজ দিবে।
+3. উত্তর অবশ্যই নিচের হুবহু Valid JSON ফরমেটে দিবে (কোনো অতিরিক্ত লেখা বা Markdown কোড ব্লক ছাড়া):
 
-১. ছবি যাচাইকরণ গার্ডরেল (Strict Plant/Crop Image Verification):
-${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছবি প্রদান করেছেন। তোমার সর্বপ্রথম অলঙ্ঘনীয় দায়িত্ব হলো ছবি পুঙ্খানুপুঙ্খ স্ক্যান করা:
-  "ছবিতে কি কোনো সজীব বা শুষ্ক উদ্ভিদ, ফসল, গাছপালা, পাতা, ফুল, ফল, কাণ্ড, ডাল, শিকড়, চারা, বীজ বা ফসলের কোনো বাস্তব অংশ রয়েছে?"
-- যদি ছবিতে কোনো গাছপালা বা ফসল না থাকে (যেমন: মানুষের মুখ/শরীর, পশুপাখি, ঘরের আসবাবপত্র, দেওয়াল, রুম, রাস্তাঘাট, গাড়ি/যানবাহন, নথিপত্র, ইলেকট্রনিক ডিভাইস বা অপ্রাসঙ্গিক বস্তু):
-  * কোনো অবস্থাতেই কাল্পনিক রোগের সমাধান বা মিথ্যা প্রেসক্রিপশন দেবে না।
-  * অবিলম্বে এবং সরাসরি নিচের নির্ধারিত JSON আউটপুট প্রদান করবে:
-  {
-    "status": "NOT_PLANT_IMAGE",
-    "is_not_plant_image": true,
-    "is_non_agri": false,
-    "not_plant_image_message": "আপনার দেওয়া ছবিটি কোনো উদ্ভিদ বা ফসলের নয়। অনুগ্রহ করে আক্রান্ত ফসলের পাতা বা গাছের স্পষ্ট ছবি আপলোড করুন।"
-  }` : '- কোনো ছবি দেওয়া হয়নি, শুধুমাত্র টেক্সট ইনপুটের ভিত্তিতে যাচাই ও উত্তর দাও।'}
-
-২. স্মার্ট ও নমনীয় কৃষি প্রশ্ন যাচাই (Prevent False Rejections for Technical Agro Questions):
-- কৃষি প্রযুক্তি (IoT সেচ, সেন্সর, স্প্রেয়ার), সার ও কীটনাশকের রাসায়নিক/জৈব উপাদান (NPK, ইউরিয়া, ম্যানকোজেব ইত্যাদি), মাটির পিএইচ (pH), ফসলের আবহাওয়াজনিত ক্ষতি (কুয়াশা, শৈত্যপ্রবাহ, খরা), সেচ ব্যবস্থা বা ফসলের রোগবালাই সংক্রান্ত যেকোনো প্রশ্ন—তা যত জটিল বা টেকনিক্যাল হোক—তা ১০০% বৈধ কৃষি প্রশ্ন হিসেবে গ্রহণ করতে হবে এবং "is_non_agri": false নির্ধারণ করতে হবে।
-- শুধুমাত্র যেগুলোর সাথে সরাসরি বা পরোক্ষভাবেও কৃষির কোনো সম্পর্ক নেই (যেমন: ক্রিকেট, রাজনীতি, সিনেমা, মোবাইল মেরামত ইত্যাদি) এবং কোনো উদ্ভিদের ছবিও নেই, কেবল সেক্ষেত্রে "is_non_agri": true নির্ধারণ করবে।
-
-৩. সরাসরি সুনির্দিষ্ট পয়েন্ট আকারে বাস্তবসম্মত, অনুমোদিত ও কার্যকরী পরামর্শ দেবে (উত্তরের শুরুতে বা শেষে কোনো অতিরিক্ত ভূমিকা থাকবে না):
-   - আক্রান্ত ফসল ও চিহ্নিত রোগ
-   - প্রধান লক্ষণ ও ক্ষতির মাত্রা
-   - তাৎক্ষণিক জৈব সমাধান (ঘরোয়া উপায়)
-   - অনুমোদিত রাসায়নিক বালাইনাশক ও ব্যবহারের সঠিক মাত্রা (ডোজ)
-   - প্রতিরোধমূলক সতর্কতা
-
-কৃষকের ইনপুট / লক্ষণ:
-"${symptoms || 'আক্রান্ত পাতার ছবি'}"
+ইউজারের প্রশ্ন / লক্ষণ: "${symptoms || 'আক্রান্ত পাতার ছবি'}"
 
 বৈধ JSON স্কিমা:
 {
-  "status": "SUCCESS",
-  "is_not_plant_image": false,
-  "not_plant_image_message": "",
-  "is_non_agri": false,
-  "non_agri_message": "",
+  "isAgriculture": true,
+  "category": "ফসলের রোগ / পোকামাকড় / সার ও মাটি / পশু-পাখি / মৎস্য চাষ / সাধারণ কৃষি",
+  "warningMessage": "",
+  "title": "শনাক্তকৃত রোগ বা সমস্যার সংক্ষিপ্ত শিরোনাম",
   "plant_name": "আক্রান্ত ফসল",
-  "disease_name": "রোগের নাম",
   "confidence_percentage": 95,
-  "confidence_display": "৯৫%",
-  "causes_and_symptoms": ["লক্ষণ ১", "লক্ষণ ২"],
-  "organic_cures": ["জৈব সমাধান ১", "জৈব সমাধান ২"],
-  "chemical_cures": [{"name": "বালাইনাশক", "dosage": "মাত্রা", "instruction": "নিয়ম"}],
-  "precaution_and_care": ["সতর্কতা ১", "সতর্কতা ২"],
-  "emergency_warning": ""
+  "symptoms": [
+    "প্রধান লক্ষণ ১",
+    "প্রধান লক্ষণ ২",
+    "প্রধান লক্ষণ ৩"
+  ],
+  "actions": [
+    "করণীয় ধাপ ১ (পরিচর্যা ও প্রাথমিক ব্যবস্থা)",
+    "করণীয় ধাপ ২ (প্রতিরোধমূলক পদক্ষেপ)",
+    "করণীয় ধাপ ৩"
+  ],
+  "suggestions": [
+    {
+      "name": "কীটনাশক / ছত্রাকনাশক / সারের নাম (জেনেরিক গ্রুপ ও বাংলাদেশে প্রচলিত নামসহ)",
+      "type": "ছত্রাকনাশক / কীটনাশক / সার / জৈব বালাইনাশক",
+      "usage": "প্রয়োগের সাধারণ নিয়ম ও আনুমানিক মাত্রা"
+    }
+  ],
+  "disclaimer": "এই ঔষধ, কীটনাশক বা সার ব্যবহার করার আগে অবশ্যই আপনার নিকটস্থ উপজেলা কৃষি অফিসার বা অভিজ্ঞ কৃষি বিশেষজ্ঞের পরামর্শ নিন।",
+  "answer": "সংক্ষিপ্ত সারসংক্ষেপ (ব্যাকওয়ার্ড কম্প্যাটিবিলিটির জন্য)"
 }`;
 
         const parts = [{ text: promptText }];
@@ -10844,52 +11220,75 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
           return;
         }
 
-        const firstBrace = rawJson.indexOf('{');
-        const lastBrace = rawJson.lastIndexOf('}');
-        if (firstBrace !== -1 && lastBrace !== -1) {
-          rawJson = rawJson.substring(firstBrace, lastBrace + 1);
-        }
+        const parsed = parseAgriAiResponse(rawJson);
 
-        const parsed = JSON.parse(rawJson);
-
-        // ২. ছবি যাচাইকরণ গার্ডরেল: পার্সড JSON-এ উদ্ভিদহীন ফ্ল্যাগ থাকলে হ্যান্ডলিং
-        if (parsed.is_not_plant_image === true || parsed.status === 'NOT_PLANT_IMAGE' || parsed.disease_name === 'NOT_PLANT_IMAGE') {
+        // Single-Call Gatekeeper: অকৃষি প্রশ্ন বা ছবি হলে কোনো উত্তর/সেভ নয় — Global Popup Warning
+        if (
+          parsed.isAgriculture === false ||
+          parsed.is_non_agri === true ||
+          parsed.is_not_plant_image === true ||
+          parsed.status === 'NOT_PLANT_IMAGE' ||
+          parsed.disease_name === 'NOT_PLANT_IMAGE'
+        ) {
           clearInterval(interval);
+          stopKrishiAiLottie();
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+          document.body.classList.remove('krishi-hide-bottom-nav');
           if (thinkingEl) thinkingEl.style.display = 'none';
           resetDiseaseScreenToIdle();
           webSelectedDiseaseFile = null;
           webSelectedDiseaseDataUrl = null;
-          openModal('krishimateNotPlantImageModal');
+          recordWebOffTopicAndCheckLock();
+          const warnMsg = (parsed.warningMessage || parsed.non_agri_message || parsed.not_plant_image_message || '').trim() ||
+            'দুঃখিত! আপনার প্রশ্ন বা ছবিটি কৃষি বিষয়ক নয়। অনুগ্রহ করে শুধুমাত্র ফসল, গাছের রোগ, পোকামাকড়, সার, মাটি বা কৃষি সম্পর্কিত প্রশ্ন ও ছবি দিন।';
+          showGlobalPopup({
+            title: 'কৃষি বিষয়ক প্রশ্ন নয়',
+            message: warnMsg,
+            btnText: 'ঠিক আছে',
+            type: 'warning'
+          });
           return;
         }
 
+        const mappedSymptoms = (Array.isArray(parsed.symptoms) && parsed.symptoms.length > 0)
+          ? parsed.symptoms
+          : ((Array.isArray(parsed.causes_and_symptoms) && parsed.causes_and_symptoms.length > 0)
+              ? parsed.causes_and_symptoms
+              : (parsed.answer ? [parsed.answer] : []));
+        const mappedActions = (Array.isArray(parsed.actions) && parsed.actions.length > 0)
+          ? parsed.actions
+          : (parsed.organic_cures || []);
+        const mappedSuggestions = (Array.isArray(parsed.suggestions) && parsed.suggestions.length > 0)
+          ? parsed.suggestions.map(s => ({
+              name: s.name || 'অনুমোদিত উপাদান',
+              dosage: s.type || s.dosage || 'পরামর্শকৃত',
+              instruction: s.usage || s.instruction || ''
+            }))
+          : (parsed.chemical_cures || []);
+        const mappedDisclaimer = (parsed.disclaimer || parsed.emergency_warning ||
+          'এই ঔষধ, কীটনাশক বা সার ব্যবহার করার আগে অবশ্যই আপনার নিকটস্থ উপজেলা কৃষি অফিসার বা অভিজ্ঞ কৃষি বিশেষজ্ঞের পরামর্শ নিন।').trim();
+
+        const nowMs = Date.now();
         const newPrescription = {
-          id: 'presc_' + Date.now(),
-          date: 'আজ, ০৩ নভেম্বর ২০২৬',
+          id: 'presc_' + nowMs,
+          createdAtMs: nowMs,
+          date: formatBanglaFullDateTime(nowMs),
           user_query: symptoms || (webSelectedDiseaseFile ? 'আক্রান্ত পাতার ছবি' : 'উদ্ভিদের সমস্যা'),
           user_image_thumb: webSelectedDiseaseDataUrl || null,
-          plant_name: parsed.plant_name || 'শনাক্তকৃত ফসল',
-          disease_name: parsed.disease_name || 'উদ্ভিদ সমস্যা',
+          plant_name: parsed.plant_name || parsed.category || 'শনাক্তকৃত ফসল',
+          disease_name: parsed.title || parsed.disease_name || 'উদ্ভিদ সমস্যা',
           confidence_percentage: parsed.confidence_percentage || 95,
           confidence_display: parsed.confidence_display || toBangla(parsed.confidence_percentage || 95) + '%',
-          causes_and_symptoms: parsed.causes_and_symptoms || [],
-          organic_cures: parsed.organic_cures || [],
-          chemical_cures: parsed.chemical_cures || [],
-          precaution_and_care: parsed.precaution_and_care || [],
-          emergency_warning: parsed.emergency_warning || '',
-          is_non_agri: parsed.is_non_agri || false,
-          non_agri_message: parsed.non_agri_message || '',
+          causes_and_symptoms: mappedSymptoms,
+          organic_cures: mappedActions,
+          chemical_cures: mappedSuggestions,
+          precaution_and_care: (Array.isArray(parsed.precaution_and_care) && parsed.precaution_and_care.length > 0) ? parsed.precaution_and_care : mappedActions,
+          emergency_warning: mappedDisclaimer,
+          answer: parsed.answer || '',
+          is_non_agri: false,
+          non_agri_message: '',
           is_not_plant_image: false
         };
-
-        if (newPrescription.is_non_agri) {
-          clearInterval(interval);
-          if (thinkingEl) thinkingEl.style.display = 'none';
-          resetDiseaseScreenToIdle();
-          recordWebOffTopicAndCheckLock();
-          openModal('krishimateUnauthorizedModal');
-          return;
-        }
 
         // ২. সফল যাচাইয়ের পর ছবি থাকলে ক্লাউডফ্লেয়ার আর২-তে আপলোড (Cloudflare R2 Bucket Upload)
         if (webSelectedDiseaseFile) {
@@ -10914,16 +11313,11 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
           }
         }
 
-        // ১. ডুয়াল ডাটাবেজ আর্কিটেকচার (Guest vs Logged-in User):
-        const loggedUserStr = localStorage.getItem('krishi_kotha_cached_user');
-        let loggedUser = null;
-        try {
-          if (loggedUserStr) loggedUser = JSON.parse(loggedUserStr);
-        } catch (_) { }
-
-        if (loggedUser && loggedUser.uid && !loggedUser.uid.startsWith('guest_')) {
-          newPrescription.user_id = loggedUser.uid;
-          savePrescriptionToUserFirestore(loggedUser.uid, newPrescription);
+        // ১. একাউন্ট-ভিত্তিক Firestore সংরক্ষণ (users/{uid}/disease_detection_history)
+        const activeSaveUser = getActiveDiseaseUser();
+        if (activeSaveUser) {
+          newPrescription.user_id = activeSaveUser.uid;
+          savePrescriptionToUserFirestore(activeSaveUser.uid, newPrescription);
         }
 
         // সম্পূর্ণ হিস্ট্রি লোকাল ক্যাশে সংরক্ষণ
@@ -10931,18 +11325,29 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
         saveWebHistoryToStorage();
 
         clearInterval(interval);
+        stopKrishiAiLottie();
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        document.body.classList.remove('krishi-hide-bottom-nav');
         if (thinkingEl) thinkingEl.style.display = 'none';
         renderDynamicPrescriptionResult(newPrescription);
 
       } catch (err) {
         console.warn('Live Gemini API error or offline fallback:', err);
         clearInterval(interval);
+        stopKrishiAiLottie();
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        document.body.classList.remove('krishi-hide-bottom-nav');
         if (thinkingEl) thinkingEl.style.display = 'none';
 
         if (!isWebAgroQuestion(symptoms, webSelectedDiseaseFile !== null)) {
           resetDiseaseScreenToIdle();
           recordWebOffTopicAndCheckLock();
-          openModal('krishimateUnauthorizedModal');
+          showGlobalPopup({
+            title: 'কৃষি বিষয়ক প্রশ্ন নয়',
+            message: 'দুঃখিত! আপনার প্রশ্ন বা ছবিটি কৃষি বিষয়ক নয়। অনুগ্রহ করে শুধুমাত্র ফসল, গাছের রোগ, পোকামাকড়, সার, মাটি বা কৃষি সম্পর্কিত প্রশ্ন ও ছবি দিন।',
+            btnText: 'ঠিক আছে',
+            type: 'warning'
+          });
           return;
         }
 
@@ -11159,16 +11564,18 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
           }
         }
 
-        // ৪. অনুমোদিত রাসায়নিক বালাইনাশক ও ব্যবহারের সঠিক মাত্রা (ডোজ)
+        // ৪. অনুমোদিত রাসায়নিক বালাইনাশক ও ব্যবহারের সঠিক মাত্রা (suggestions / chemical_cures)
         const chemContainer = document.getElementById('webChemicalContainer');
         if (chemContainer) {
-          const chems = data.chemical_cures || [];
+          const chems = data.chemical_cures || data.suggestions || [];
           if (chems.length > 0) {
             chemContainer.innerHTML = chems.map(c => `
-              <div style="background: #FFF8E1; border: 1px solid #FFE082; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;">
-                <div style="font-size: 13px; font-weight: 800; color: #D84315;">${c.name || 'অনুমোদিত বালাইনাশক'}</div>
-                <div style="font-size: 12px; font-weight: 700; color: #37474F; margin-top: 2px;">প্রয়োগমাত্রা: ${c.dosage || 'সঠিক মাত্রায়'}</div>
-                ${c.instruction ? `<div style="font-size: 11px; color: #546E7A; margin-top: 2px;">${c.instruction}</div>` : ''}
+              <div style="background: #FFF8E1; border: 1px solid #FFE082; border-radius: 14px; padding: 11px 13px; margin-bottom: 8px; box-shadow: 0 2px 6px rgba(255,193,7,0.08);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <div style="font-size: 13.5px; font-weight: 800; color: #BF360C;">${c.name || 'অনুমোদিত বালাইনাশক'}</div>
+                  ${(c.type || c.dosage) ? `<span style="background:#FFE0B2;color:#E65100;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:8px;">${c.type || c.dosage}</span>` : ''}
+                </div>
+                ${(c.usage || c.instruction) ? `<div style="font-size: 12px; color: #37474F; margin-top: 5px; line-height: 1.45;">${c.usage || c.instruction}</div>` : ''}
               </div>
             `).join('');
           } else {
@@ -17500,12 +17907,87 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
       }
     }
 
+    let webForgotResolvedUser = null;
+    let webResetPageTarget = null;
+
+    const APPS_SCRIPT_RESET_EMAIL_URL = 'https://script.google.com/macros/s/AKfycbyq4QFRBfEHwIHkIHVizrKY7WDDS-mGG8YEPCJMZAzsdJeYG5YVfa9DX8M2Ozanpc75-w/exec';
+    const EMAIL_CONFIG = {
+      bannerImageUrl: 'https://pub-660f3103c4924ba0a9526f4bbc8dd392.r2.dev/assets/images/Email%20template%20photo.jpg',
+      resetBaseUrl: 'https://rasedulkarim-portpolio.netlify.app/'
+    };
+
+    function buildWebPasswordResetEmailHtml(userName, toEmail, resetLink) {
+      const safeName = (userName || '').trim() || 'কৃষক ভাই';
+      return `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8"/></head><body style="margin:0;padding:0;background-color:#F0FDF4;font-family:Arial,Helvetica,sans-serif;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F0FDF4;padding:24px 12px;"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid #D1FAE5;"><tr><td style="padding:0;"><img src="${EMAIL_CONFIG.bannerImageUrl}" alt="কৃষি কথা" style="display:block;width:100%;max-height:210px;object-fit:cover;border:0;"/></td></tr><tr><td style="padding:24px 24px 10px 24px;text-align:center;"><span style="display:inline-block;background-color:#ECFDF5;color:#0F766E;font-size:12px;font-weight:bold;padding:6px 14px;border-radius:20px;border:1px solid #A7F3D0;">কৃষি কথা • পাসওয়ার্ড রিসেট</span><h1 style="margin:14px 0 0 0;font-size:22px;font-weight:bold;color:#0F766E;">আপনার পাসওয়ার্ড রিসেট করুন</h1></td></tr><tr><td style="padding:14px 24px 24px 24px;color:#1F2937;font-size:15px;line-height:1.65;"><p style="margin:0 0 10px 0;font-size:16px;font-weight:bold;color:#0F766E;">প্রিয় ${safeName},</p><p style="margin:0 0 16px 0;">আপনার <strong>"কৃষি কথা"</strong> একাউন্টের পাসওয়ার্ড পরিবর্তনের অনুরোধ পাওয়া গেছে। নতুন পাসওয়ার্ড সেট করতে নিচের বাটনে ক্লিক করুন:</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#ECFDF5;border:1px solid #A7F3D0;border-radius:12px;margin-bottom:20px;"><tr><td style="padding:12px 14px;font-size:13.5px;color:#065F46;"><div><strong>নিবন্ধিত ইমেইল:</strong> ${toEmail}</div><div style="margin-top:4px;"><strong>লিংকের মেয়াদ:</strong> 30 মিনিট</div></td></tr></table><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center" style="padding:6px 0 20px 0;"><a href="${resetLink}" target="_blank" style="display:inline-block;background-color:#0F766E;color:#FFFFFF;text-decoration:none;font-size:16px;font-weight:bold;padding:15px 32px;border-radius:12px;">নতুন পাসওয়ার্ড সেট করুন</a></td></tr></table><p style="margin:0 0 16px 0;font-size:12px;color:#6B7280;word-break:break-all;">বাটন কাজ না করলে এই লিংকে ক্লিক করুন:<br/><a href="${resetLink}" target="_blank" style="color:#0F766E;">${resetLink}</a></p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;"><tr><td style="padding:12px 14px;font-size:12.5px;color:#92400E;line-height:1.5;">আপনি যদি এই অনুরোধ না করে থাকেন, তবে ইমেইলটি উপেক্ষা করুন। নিরাপত্তার স্বার্থে প্রতি 1 ঘন্টায় সর্বোচ্চ 1 বার লিংক পাঠানো যায়।</td></tr></table></td></tr><tr><td style="background-color:#F8FAF9;padding:16px 24px;text-align:center;border-top:1px solid #E5E7EB;font-size:13px;color:#4B5563;font-weight:bold;">ধন্যবাদান্তে, কৃষি কথা টিম</td></tr></table></td></tr></table></body></html>`;
+    }
+
     function openForgotPasswordPage() {
+      const emailInput = document.getElementById('fullForgotEmail');
+      if (emailInput) {
+        emailInput.value = '';
+        emailInput.readOnly = false;
+        emailInput.disabled = false;
+      }
+      const phoneBox = document.getElementById('webForgotPhoneSearchBox');
+      if (phoneBox) phoneBox.style.display = 'none';
+      const phoneInp = document.getElementById('webForgotPhoneInput');
+      if (phoneInp) phoneInp.value = '';
+      webForgotResolvedUser = null;
+
       const page = document.getElementById('forgotPasswordPage');
       if (page) {
         page.classList.add('active');
         page.style.display = 'flex';
         page.style.pointerEvents = 'auto';
+      }
+    }
+
+    function toggleWebForgotPhoneSearch() {
+      const box = document.getElementById('webForgotPhoneSearchBox');
+      if (!box) return;
+      box.style.display = (box.style.display === 'none' || !box.style.display) ? 'flex' : 'none';
+    }
+
+    async function searchEmailByPhoneWeb() {
+      const rawPhone = (document.getElementById('webForgotPhoneInput')?.value || '').trim().replace(/\s+/g, '');
+      const digitsOnly = rawPhone.replace(/[^0-9]/g, '');
+      if (digitsOnly.length < 6) {
+        showGlobalPopup({ title: 'অবৈধ নম্বর', message: 'অনুগ্রহ করে সঠিক মোবাইল নম্বর লিখুন।', btnText: 'ঠিক আছে', type: 'warning' });
+        return;
+      }
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('একাউন্ট খোঁজা হচ্ছে...');
+      try {
+        const firestore = firebase.firestore();
+        let snap = await firestore.collection('users').where('phone', '==', rawPhone).limit(1).get();
+        if (snap.empty && rawPhone.startsWith('01')) {
+          snap = await firestore.collection('users').where('phone', '==', '+88' + rawPhone).limit(1).get();
+        } else if (snap.empty && rawPhone.startsWith('+880')) {
+          snap = await firestore.collection('users').where('phone', '==', rawPhone.substring(3)).limit(1).get();
+        }
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+
+        if (snap.empty) {
+          showGlobalPopup({ title: 'একাউন্ট পাওয়া যায়নি', message: 'এই মোবাইল নম্বরে কোনো নিবন্ধিত একাউন্ট পাওয়া যায়নি।', btnText: 'ঠিক আছে', type: 'warning' });
+          return;
+        }
+        const doc = snap.docs[0];
+        const d = doc.data() || {};
+        const foundEmail = String(d.email || '').trim();
+        if (!foundEmail) {
+          showGlobalPopup({ title: 'ইমেইল যুক্ত নেই', message: 'এই একাউন্টে কোনো ইমেইল যুক্ত করা নেই। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।', btnText: 'ঠিক আছে', type: 'warning' });
+          return;
+        }
+        webForgotResolvedUser = { uid: doc.id, ...d };
+        const emailInput = document.getElementById('fullForgotEmail');
+        if (emailInput) emailInput.value = foundEmail;
+        const box = document.getElementById('webForgotPhoneSearchBox');
+        if (box) box.style.display = 'none';
+        showGlobalPopup({ title: 'ইমেইল পাওয়া গেছে!', message: 'আপনার নিবন্ধিত ইমেইলটি পাওয়া গেছে! এখন রিসেট লিংক পাঠান।', btnText: 'ঠিক আছে' });
+      } catch (err) {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        showGlobalPopup({ title: 'ত্রুটি', message: 'একাউন্ট খুঁজতে সমস্যা হয়েছে: ' + (err?.message || ''), btnText: 'ঠিক আছে', type: 'error' });
+      } finally {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
       }
     }
 
@@ -18213,106 +18695,285 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
     }
 
     async function executeFullForgotPassword() {
-      const email = (document.getElementById('fullForgotEmail')?.value || '').trim().toLowerCase();
-
-      // ১. জিমেইল ফরম্যাট ভ্যালিডেশন
-      if (!email || !email.endsWith('@gmail.com') || !/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(email)) {
-        showResetFailureDialog('ভুল ফরম্যাট', 'শুধুমাত্র বৈধ @gmail.com জিমেইল এড্রেস গ্রহণযোগ্য (যেমন: user@gmail.com)!');
+      const rawEmail = (document.getElementById('fullForgotEmail')?.value || '').trim();
+      const email = rawEmail.toLowerCase();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showGlobalPopup({
+          title: 'সঠিক ইমেইল দিন',
+          message: 'অনুগ্রহ করে আপনার নিবন্ধিত সঠিক ইমেইল এড্রেস লিখুন।',
+          btnText: 'ঠিক আছে',
+          type: 'warning'
+        });
         return;
       }
 
-      // ধাপ ১: তথ্য যাচাইকরণ স্টেপ লোডিং ডায়ালগ চালু
-      showResetStepDialog('তথ্য যাচাই করা হচ্ছে.....', 'অনুগ্রহ করে অপেক্ষা করুন');
-
-      let isSuccess = false;
-      let explicitError = null;
-
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('একাউন্ট যাচাই করা হচ্ছে...');
       try {
-        let userDoc = null;
-        let userData = null;
-
-        // ২. জিমেইল অস্তিত্ব যাচাইকরণ (Firestore Pre-Validation)
-        if (window.firebase && firebase.firestore) {
-          const snap = await firebase.firestore().collection('users').where('email', '==', email).limit(1).get();
-          if (snap && !snap.empty) {
-            userDoc = snap.docs[0];
-            userData = userDoc.data();
+        if (!webForgotResolvedUser?.uid || String(webForgotResolvedUser.email || '').trim().toLowerCase() !== email) {
+          const firestore = firebase.firestore();
+          let snap = await firestore.collection('users').where('email', '==', email).limit(1).get();
+          if (snap.empty && rawEmail !== email) {
+            snap = await firestore.collection('users').where('email', '==', rawEmail).limit(1).get();
           }
-        }
-
-        // ক) একাউন্ট না পাওয়া গেলে:
-        if (!userDoc || !userData) {
-          explicitError = {
-            title: 'একাউন্ট পাওয়া যায়নি!',
-            msg: 'এই জিমেইলে কোনো একাউন্ট পাওয়া যায়নি। অনুগ্রহ করে সঠিক জিমেইল দিন অথবা মোবাইল নম্বর দিয়ে খুঁজে নিন।'
-          };
-          showResetFailureDialog(explicitError.title, explicitError.msg);
-          return;
-        }
-
-        // খ) ১ ঘণ্টার কঠোর রেট-লিমিট (Rate Limiting) যাচাই
-        let lastReset = null;
-        if (userData.lastPasswordReset) {
-          if (typeof userData.lastPasswordReset.toDate === 'function') {
-            lastReset = userData.lastPasswordReset.toDate();
-          } else if (typeof userData.lastPasswordReset === 'string') {
-            lastReset = new Date(userData.lastPasswordReset);
+          if (snap.empty) {
+            if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+            showGlobalPopup({
+              title: 'একাউন্ট পাওয়া যায়নি',
+              message: 'এই ইমেইল দিয়ে কোনো নিবন্ধিত একাউন্ট পাওয়া যায়নি। ইমেইল ভুলে গেলে মোবাইল নম্বর দিয়ে খুঁজুন।',
+              btnText: 'ঠিক আছে',
+              type: 'warning'
+            });
+            return;
           }
+          const doc = snap.docs[0];
+          webForgotResolvedUser = { uid: doc.id, ...doc.data() };
         }
 
-        if (lastReset && !isNaN(lastReset.getTime())) {
-          const diffMin = Math.floor((Date.now() - lastReset.getTime()) / (1000 * 60));
-          if (diffMin < 60) {
-            const rem = 60 - diffMin;
-            explicitError = {
-              title: 'রিকোয়েস্ট বাতিল করা হয়েছে',
-              msg: 'রিকোয়েস্ট বাতিল করা হয়েছে। আপনি প্রতি ঘণ্টায় ১ বার রিকোয়েস্ট পাঠাতে পারবেন। পুনরায় চেষ্টা করতে আর ' + toBangla(rem) + ' মিনিট অপেক্ষা করুন।'
-            };
-            showResetFailureDialog(explicitError.title, explicitError.msg);
+        const uid = webForgotResolvedUser.uid;
+        // ১. ডুয়াল রেট-লিমিট চেক (Firestore + localStorage: প্রতি 1 ঘন্টায় 1 বার)
+        const localSentMs = Number(localStorage.getItem('kk_pwd_reset_sent_' + uid) || 0);
+        let cloudSentMs = 0;
+        const rawTs = webForgotResolvedUser.lastPasswordResetSentAt || webForgotResolvedUser.lastPasswordReset;
+        if (rawTs) {
+          if (typeof rawTs.toDate === 'function') cloudSentMs = rawTs.toDate().getTime();
+          else if (rawTs.seconds) cloudSentMs = rawTs.seconds * 1000;
+          else if (typeof rawTs === 'string') cloudSentMs = new Date(rawTs).getTime() || 0;
+        }
+        const latestMs = Math.max(localSentMs, cloudSentMs);
+        const extraAllowance = Number(webForgotResolvedUser.passwordResetExtraAllowance || 0);
+        if (latestMs > 0) {
+          const elapsedMs = Date.now() - latestMs;
+          if (elapsedMs < 3600000 && extraAllowance <= 0) {
+            const remMin = Math.max(1, Math.min(60, Math.ceil((3600000 - elapsedMs) / 60000)));
+            if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+            showGlobalPopup({
+              title: 'রিকোয়েস্ট সীমাবদ্ধ',
+              message: `প্রতি 1 ঘন্টায় মাত্র 1 বার রিসেট লিংক পাঠানো যায়। অনুগ্রহ করে আরও ${remMin} মিনিট পর চেষ্টা করুন।`,
+              btnText: 'ঠিক আছে',
+              type: 'warning'
+            });
             return;
           }
         }
 
-        // ধাপ ২: ডায়ালগের টেক্সট স্বয়ংক্রিয়ভাবে পরিবর্তিত হয়ে দেখাবে: "রিসেট লিংক পাঠানো হচ্ছে....."
-        updateResetStepDialog('রিসেট লিংক পাঠানো হচ্ছে.....', 'অনুগ্রহ করে অপেক্ষা করুন');
-        await new Promise(r => setTimeout(r, 450));
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        const displayName = (webForgotResolvedUser.name || '').trim() || 'কৃষক ভাই';
 
-        // একাউন্ট বিদ্যমান এবং কুলডাউন শেষ: Firebase Auth রিসেট লিঙ্ক প্রেরণ
-        if (window.firebase && firebase.auth) {
-          await firebase.auth().sendPasswordResetEmail(email);
-        }
-
-        // ফায়ারস্টোরে টাইমস্ট্যাম্প সংরক্ষণ
-        if (window.firebase && firebase.firestore && userDoc) {
-          try {
-            await firebase.firestore().collection('users').doc(userDoc.id).update({
-              lastPasswordReset: firebase.firestore.FieldValue.serverTimestamp()
-            });
-          } catch (_) { }
-        }
-
-        isSuccess = true;
+        // ২. কনফার্মেশন Global Popup (হুট করে লিংক পাঠাবে না)
+        showGlobalPopup({
+          title: 'একাউন্ট পাওয়া গেছে',
+          message: `এই ইমেইল (${email}) দিয়ে একাউন্ট পাওয়া গেছে (নাম: ${displayName})। আপনি কি এখন পাসওয়ার্ড রিসেট লিংক পাঠাতে চান?`,
+          btnText: 'হ্যাঁ, লিংক পাঠান',
+          secondaryBtnText: 'বাতিল',
+          onConfirm: async () => {
+            await sendConfirmedWebResetEmail(uid, email, displayName);
+          }
+        });
       } catch (err) {
-        let errMsg = 'পাসওয়ার্ড রিসেট ইমেইল পাঠানো সম্ভব হয়নি।';
-        const code = err.code || '';
-        if (code === 'auth/user-not-found') {
-          errMsg = 'এই জিমেইলে কোনো একাউন্ট পাওয়া যায়নি। অনুগ্রহ করে সঠিক জিমেইল দিন অথবা মোবাইল নম্বর দিয়ে খুঁজে নিন।';
-        } else if (code === 'auth/too-many-requests') {
-          errMsg = 'অতিরিক্ত চেষ্টার কারণে সাময়িকভাবে ব্লক করা হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।';
-        } else if (code === 'auth/network-request-failed') {
-          errMsg = 'ইন্টারনেট সংযোগ চেক করুন এবং পুনরায় চেষ্টা করুন।';
-        }
-        explicitError = { title: 'ব্যর্থ হয়েছে!', msg: errMsg };
-        showResetFailureDialog(explicitError.title, explicitError.msg);
-      }
-
-      if (isSuccess) {
-        // গ) সফল হলে: সবুজ অ্যানিমেটেড টিক (✓) চিহ্নসহ সাকসেস পপ-আপ
-        hideResetStepDialog();
-        closeForgotPasswordPage();
-        showSuccessDialog('রিসেট লিঙ্ক পাঠানো হয়েছে!', 'পাসওয়ার্ড রিসেট লিংক সফলভাবে আপনার ইমেইলে পাঠানো হয়েছে।');
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        showGlobalPopup({
+          title: 'ত্রুটি',
+          message: 'একাউন্ট যাচাই করা যায়নি: ' + (err?.message || ''),
+          btnText: 'ঠিক আছে',
+          type: 'error'
+        });
       }
     }
+
+    async function sendConfirmedWebResetEmail(uid, email, displayName) {
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('রিসেট লিংক পাঠানো হচ্ছে...');
+      try {
+        const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+        let token = '';
+        for (let i = 0; i < 32; i++) token += chars[Math.floor(Math.random() * chars.length)];
+        const expiresAt = Date.now() + 30 * 60 * 1000;
+
+        await firebase.firestore().collection('users').doc(uid).update({
+          passwordResetToken: token,
+          passwordResetExpiresAt: expiresAt,
+          lastPasswordResetSentAt: firebase.firestore.FieldValue.serverTimestamp(),
+          lastPasswordReset: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        const resetLink = `${EMAIL_CONFIG.resetBaseUrl}?action=reset_password&uid=${encodeURIComponent(uid)}&token=${encodeURIComponent(token)}`;
+
+        await fetch(APPS_SCRIPT_RESET_EMAIL_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            toEmail: email,
+            userName: displayName || 'কৃষক ভাই',
+            resetLink: resetLink
+          })
+        });
+
+        localStorage.setItem('kk_pwd_reset_sent_' + uid, String(Date.now()));
+        if (webForgotResolvedUser) {
+          webForgotResolvedUser.lastPasswordResetSentAt = { seconds: Math.floor(Date.now() / 1000) };
+        }
+
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        closeForgotPasswordPage();
+        showGlobalPopup({
+          title: 'রিসেট লিংক পাঠানো হয়েছে!',
+          message: 'আপনার নিবন্ধিত ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স (বা স্প্যাম ফোল্ডার) চেক করুন।',
+          btnText: 'ঠিক আছে'
+        });
+      } catch (err) {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        showGlobalPopup({
+          title: 'ব্যর্থ হয়েছে!',
+          message: 'পাসওয়ার্ড রিসেট ইমেইল পাঠানো সম্ভব হয়নি: ' + (err?.message || ''),
+          btnText: 'ঠিক আছে',
+          type: 'error'
+        });
+      } finally {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+      }
+    }
+
+    function toggleWebResetEye(inputId, btn) {
+      const inp = document.getElementById(inputId);
+      const ic = btn?.querySelector('i');
+      if (!inp) return;
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        if (ic) { ic.classList.remove('fa-eye-slash'); ic.classList.add('fa-eye'); }
+      } else {
+        inp.type = 'password';
+        if (ic) { ic.classList.remove('fa-eye'); ic.classList.add('fa-eye-slash'); }
+      }
+    }
+
+    function updateWebResetPasswordIndicators() {
+      const p1 = (document.getElementById('resetNewPasswordInput')?.value || '').trim();
+      const p2 = (document.getElementById('resetConfirmPasswordInput')?.value || '').trim();
+      const bar = document.getElementById('resetPassLenBar');
+      const lbl = document.getElementById('resetPassLenLabel');
+      const mLbl = document.getElementById('resetPassMatchLabel');
+      const cCard = document.getElementById('resetConfirmCard');
+
+      const pct = Math.min(100, Math.round((p1.length / 6) * 100));
+      if (bar) {
+        bar.style.width = pct + '%';
+        bar.style.background = p1.length >= 6 ? '#10B981' : '#F59E0B';
+      }
+      if (lbl) {
+        lbl.textContent = p1.length >= 6 ? `✅ 6 অক্ষর পূর্ণ হয়েছে (${p1.length}/6)` : `কমপক্ষে 6 অক্ষর প্রয়োজন (${p1.length}/6)`;
+        lbl.style.color = p1.length >= 6 ? '#059669' : '#D97706';
+      }
+      if (mLbl) {
+        if (!p2) {
+          mLbl.style.display = 'none';
+          if (cCard) cCard.style.borderColor = '#0891B2';
+        } else {
+          mLbl.style.display = 'block';
+          if (p1 === p2) {
+            mLbl.textContent = '✅ পাসওয়ার্ড মিলেছে';
+            mLbl.style.color = '#059669';
+            if (cCard) cCard.style.borderColor = '#10B981';
+          } else {
+            mLbl.textContent = '❌ পাসওয়ার্ড মিলছে না';
+            mLbl.style.color = '#DC2626';
+            if (cCard) cCard.style.borderColor = '#EF4444';
+          }
+        }
+      }
+    }
+
+    async function openWebResetPasswordPage(uid, token) {
+      if (!uid || !token || !window.firebase || !firebase.firestore) return;
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('রিসেট লিংক যাচাই হচ্ছে...');
+      try {
+        const doc = await firebase.firestore().collection('users').doc(uid).get();
+        const d = doc.exists ? doc.data() : null;
+        if (!d || d.passwordResetToken !== token || Date.now() > Number(d.passwordResetExpiresAt || 0)) {
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+          showGlobalPopup({
+            title: 'লিংকটি বৈধ নয়',
+            message: 'এই রিসেট লিংকটির মেয়াদ (30 মিনিট) শেষ হয়ে গেছে অথবা এটি ইতিমধ্যে ব্যবহৃত হয়েছে।',
+            btnText: 'ঠিক আছে',
+            type: 'error'
+          });
+          return;
+        }
+        webResetPageTarget = { uid, email: d.email || '' };
+        const emailEl = document.getElementById('resetPageLockedEmail');
+        const emailBox = document.getElementById('resetPageLockedEmailBox');
+        if (emailEl && d.email) {
+          emailEl.textContent = d.email;
+          if (emailBox) emailBox.style.display = 'flex';
+        }
+        const page = document.getElementById('resetPasswordPage');
+        if (page) {
+          page.classList.add('active');
+          page.style.display = 'flex';
+        }
+      } catch (e) {
+        showGlobalPopup({ title: 'ত্রুটি', message: 'লিংক যাচাই করা যায়নি।', btnText: 'ঠিক আছে', type: 'error' });
+      } finally {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+      }
+    }
+
+    function closeWebResetPasswordPage() {
+      const page = document.getElementById('resetPasswordPage');
+      if (page) {
+        page.classList.remove('active');
+        page.style.display = 'none';
+      }
+    }
+
+    async function submitWebNewResetPassword() {
+      const p1 = (document.getElementById('resetNewPasswordInput')?.value || '').trim();
+      const p2 = (document.getElementById('resetConfirmPasswordInput')?.value || '').trim();
+      if (!p1 || p1.length < 6) {
+        showGlobalPopup({ title: 'পাসওয়ার্ড অসম্পূর্ণ', message: 'নতুন পাসওয়ার্ড কমপক্ষে 6 অক্ষরের হতে হবে।', btnText: 'ঠিক আছে', type: 'warning' });
+        return;
+      }
+      if (p1 !== p2) {
+        showGlobalPopup({ title: 'পাসওয়ার্ড মেলেনি', message: 'দুটি পাসওয়ার্ড এক নয়। অনুগ্রহ করে একই পাসওয়ার্ড দুবার লিখুন।', btnText: 'ঠিক আছে', type: 'warning' });
+        return;
+      }
+      if (!webResetPageTarget?.uid) return;
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('নতুন পাসওয়ার্ড সেভ হচ্ছে...');
+      try {
+        await firebase.firestore().collection('users').doc(webResetPageTarget.uid).update({
+          password: p1,
+          passwordResetToken: firebase.firestore.FieldValue.delete(),
+          passwordResetExpiresAt: firebase.firestore.FieldValue.delete(),
+          lastPasswordReset: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        closeWebResetPasswordPage();
+        try { window.history.replaceState({}, '', window.location.pathname); } catch (_) {}
+        showGlobalPopup({
+          title: 'পাসওয়ার্ড পরিবর্তন সফল!',
+          message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।',
+          btnText: 'লগইন করুন',
+          onConfirm: () => {
+            const loginIdEl = document.getElementById('authLoginId');
+            if (loginIdEl && webResetPageTarget?.email) loginIdEl.value = webResetPageTarget.email;
+            if (typeof openAuthModal === 'function') openAuthModal('login');
+          }
+        });
+      } catch (e) {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        showGlobalPopup({ title: 'ত্রুটি', message: 'নতুন পাসওয়ার্ড সেভ করা যায়নি: ' + (e?.message || ''), btnText: 'ঠিক আছে', type: 'error' });
+      } finally {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        if (sp.get('action') === 'reset_password' && sp.get('uid') && sp.get('token')) {
+          setTimeout(() => openWebResetPasswordPage(sp.get('uid'), sp.get('token')), 350);
+        }
+      } catch (_) {}
+    });
 
     async function executeWebAuthRegister() {
       executeFullRegistration();
@@ -25152,11 +25813,13 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
       const mapEl = document.getElementById('webAgriOfficeMap');
       if (!mapEl || typeof L === 'undefined') return;
       if (!webAgriOfficeMap) {
-        webAgriOfficeMap = L.map('webAgriOfficeMap', { zoomControl: false }).setView([23.685, 90.3563], 7);
+        webAgriOfficeMap = L.map('webAgriOfficeMap', { attributionControl: false, zoomControl: false }).setView([23.685, 90.3563], 7);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          attribution: '&copy; OpenStreetMap'
+          attribution: ''
         }).addTo(webAgriOfficeMap);
-        webAgriOfficeMarkersLayer = L.layerGroup().addTo(webAgriOfficeMap);
+        webAgriOfficeMarkersLayer = (typeof L.markerClusterGroup === 'function')
+          ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45 }).addTo(webAgriOfficeMap)
+          : L.layerGroup().addTo(webAgriOfficeMap);
       }
       setTimeout(() => {
         if (webAgriOfficeMap) webAgriOfficeMap.invalidateSize();
@@ -25209,11 +25872,55 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
       );
     }
 
-    async function refreshWebAgriOfficeGeo() {
+    async function refreshWebAgriOfficeGeo(btnEl) {
+      if (btnEl) {
+        const icon = btnEl.querySelector('i');
+        if (icon) {
+          icon.classList.remove('office-spin-once');
+          void icon.offsetWidth;
+          icon.classList.add('office-spin-once');
+        }
+      }
       await initWebAgriOfficeFiltersFromProfile(true);
     }
 
+    const webNominatimCache = {};
+    async function autoZoomWebAgriOfficeMap(query, zoomLevel = 12) {
+      if (!webAgriOfficeMap || !query) return;
+      const key = query.trim().toLowerCase();
+      try {
+        if (webNominatimCache[key]) {
+          const c = webNominatimCache[key];
+          webAgriOfficeMap.flyTo([c.lat, c.lng], zoomLevel);
+          return;
+        }
+        const lsRaw = localStorage.getItem('kk_nominatim_geo_v1');
+        const lsMap = lsRaw ? JSON.parse(lsRaw) : {};
+        if (lsMap[key] && lsMap[key].lat && lsMap[key].lng) {
+          webNominatimCache[key] = lsMap[key];
+          webAgriOfficeMap.flyTo([lsMap[key].lat, lsMap[key].lng], zoomLevel);
+          return;
+        }
+        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=bd&limit=1&q=${encodeURIComponent(query)}`;
+        const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+        if (res.ok) {
+          const arr = await res.json();
+          if (Array.isArray(arr) && arr.length > 0) {
+            const lat = parseFloat(arr[0].lat);
+            const lng = parseFloat(arr[0].lon);
+            if (!isNaN(lat) && !isNaN(lng)) {
+              webNominatimCache[key] = { lat, lng };
+              lsMap[key] = { lat, lng };
+              try { localStorage.setItem('kk_nominatim_geo_v1', JSON.stringify(lsMap)); } catch (_) {}
+              webAgriOfficeMap.flyTo([lat, lng], zoomLevel);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     async function initWebAgriOfficeFiltersFromProfile(forceRefresh = false) {
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('কৃষি অফিসের তথ্য লোড হচ্ছে...');
       const container = document.getElementById('webAgriOfficeListContainer');
       if (container) {
         container.innerHTML = `<div style="text-align: center; padding: 36px 16px; color: #546E7A;"><div style="display:inline-block;width:30px;height:30px;border:3px solid #C8E6C9;border-top-color:#2E7D32;border-radius:50%;animation:spin 0.8s linear infinite;margin-bottom:10px;"></div><div style="font-size:13px;">জেলা ও কৃষি অফিস লোড হচ্ছে...</div></div>`;
@@ -25283,11 +25990,17 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
             if (foundU) matchedUpaId = foundU.id;
           }
           if (upaSel) {
-            upaSel.innerHTML = '<option value="all">সব উপজেলা</option>' +
+            upaSel.innerHTML = '<option value="all">সকল উপজেলা</option>' +
               upas.map(u => `<option value="${u.id}">${u.bn_name}</option>`).join('');
             upaSel.value = matchedUpaId;
           }
           webAgriOfficeSelectedUpaId = matchedUpaId;
+          if (matchedUpaId !== 'all') {
+            const uObj = upas.find(u => String(u.id) === String(matchedUpaId));
+            if (uObj) autoZoomWebAgriOfficeMap(`${uObj.name}, ${matchedDist.name}, Bangladesh`, 13);
+          } else {
+            autoZoomWebAgriOfficeMap(`${matchedDist.name}, Bangladesh`, 11);
+          }
           subscribeWebAgriOfficesByDistrict(matchedDist.id);
         }
       } catch (err) {
@@ -25300,11 +26013,17 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
             </div>`;
         }
         showGlobalPopup({ title: 'নেটওয়ার্ক ত্রুটি', message: 'বিভাগ/জেলা লোড করা যায়নি। অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করুন।', btnText: 'ঠিক আছে' });
+      } finally {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
       }
     }
 
     async function onWebOfficeDivChange(divId) {
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('কৃষি অফিসের তথ্য লোড হচ্ছে...');
       try {
+        const divs = await window.BdGeoApi.getDivisions();
+        const divObj = divs.find(d => String(d.id) === String(divId));
+        if (divObj) autoZoomWebAgriOfficeMap(`${divObj.name}, Bangladesh`, 8);
         const dists = await window.BdGeoApi.getDistricts(divId);
         const distSel = document.getElementById('webOfficeDistFilter');
         if (distSel && dists.length > 0) {
@@ -25313,6 +26032,8 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
         }
       } catch (err) {
         showGlobalPopup({ title: 'ত্রুটি', message: 'জেলা লোড করা যায়নি।', btnText: 'ঠিক আছে' });
+      } finally {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
       }
     }
 
@@ -25320,20 +26041,40 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
       if (!distId) return;
       webAgriOfficeSelectedDistId = String(distId);
       webAgriOfficeSelectedUpaId = 'all';
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('কৃষি অফিসের তথ্য লোড হচ্ছে...');
       try {
+        const allDists = await window.BdGeoApi.getAllDistricts();
+        const distObj = allDists.find(d => String(d.id) === String(distId));
+        if (distObj) autoZoomWebAgriOfficeMap(`${distObj.name}, Bangladesh`, 11);
         const upas = await window.BdGeoApi.getUpazilas(distId);
         const upaSel = document.getElementById('webOfficeUpaFilter');
         if (upaSel) {
-          upaSel.innerHTML = '<option value="all">সব উপজেলা</option>' +
+          upaSel.innerHTML = '<option value="all">সকল উপজেলা</option>' +
             upas.map(u => `<option value="${u.id}">${u.bn_name}</option>`).join('');
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+      }
       subscribeWebAgriOfficesByDistrict(distId);
     }
 
-    function onWebOfficeUpaChange(upaId) {
+    async function onWebOfficeUpaChange(upaId) {
       webAgriOfficeSelectedUpaId = upaId || 'all';
       renderWebAgriOfficeListAndPins();
+      try {
+        const allDists = await window.BdGeoApi.getAllDistricts();
+        const distObj = allDists.find(d => String(d.id) === String(webAgriOfficeSelectedDistId));
+        if (webAgriOfficeSelectedUpaId !== 'all') {
+          const upas = await window.BdGeoApi.getUpazilas(webAgriOfficeSelectedDistId);
+          const upaObj = upas.find(u => String(u.id) === String(webAgriOfficeSelectedUpaId));
+          if (upaObj && distObj) {
+            autoZoomWebAgriOfficeMap(`${upaObj.name}, ${distObj.name}, Bangladesh`, 13);
+          }
+        } else if (distObj) {
+          autoZoomWebAgriOfficeMap(`${distObj.name}, Bangladesh`, 11);
+        }
+      } catch (_) {}
     }
 
     function subscribeWebAgriOfficesByDistrict(districtId) {
@@ -25358,18 +26099,109 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
           const list = [];
           snap.forEach(doc => {
             const d = doc.data() || {};
-            if (d.isActive !== false) {
+            const lat = Number(d.latitude);
+            const lng = Number(d.longitude);
+            const isVerified = d.verified === true;
+            const isValidGps = !isNaN(lat) && !isNaN(lng) && lat >= 20.3 && lat <= 26.7 && lng >= 88.0 && lng <= 92.7;
+            if (isVerified && isValidGps) {
               list.push({ id: doc.id, ...d });
             }
           });
           webAgriOfficeDistrictList = list;
           renderWebAgriOfficeListAndPins();
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
         }, err => {
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
           console.error('agriculture_offices sync error:', err);
           if (container) {
             container.innerHTML = `<div style="text-align:center;padding:30px 16px;color:#D32F2F;font-size:13px;">তথ্য লোড করতে সমস্যা হয়েছে।</div>`;
           }
         });
+    }
+
+    function getWebOfficePhotoUrl(o) {
+      if (!o) return '';
+      return String(o.officerPhotoUrl || o.officerPhoto || o.photoUrl || o.imageUrl || '').trim();
+    }
+
+    function openWebOfficePhotoPreview(url, caption) {
+      if (!url) return;
+      const box = document.getElementById('webAgriOfficePhotoLightbox');
+      const img = document.getElementById('webAgriOfficeLightboxImg');
+      const cap = document.getElementById('webAgriOfficeLightboxCaption');
+      if (img) img.src = url;
+      if (cap) cap.textContent = caption || 'দায়িত্বপ্রাপ্ত কৃষি কর্মকর্তা';
+      if (box) {
+        box.classList.add('active');
+        box.style.setProperty('display', 'flex', 'important');
+      }
+    }
+
+    function closeWebOfficePhotoPreview() {
+      const box = document.getElementById('webAgriOfficePhotoLightbox');
+      if (box) {
+        box.classList.remove('active');
+        box.style.setProperty('display', 'none', 'important');
+      }
+    }
+
+    function parseWebTimeToMinutes(tStr) {
+      if (!tStr) return null;
+      const m = String(tStr).trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+      if (!m) return null;
+      let h = parseInt(m[1], 10);
+      const min = parseInt(m[2], 10);
+      const ap = (m[3] || '').toUpperCase();
+      if (ap === 'PM' && h < 12) h += 12;
+      if (ap === 'AM' && h === 12) h = 0;
+      return h * 60 + min;
+    }
+
+    function isWebOfficeOpenNowBd(sched) {
+      if (!sched || !sched.hasSchedule || !sched.openTime || !sched.closeTime) return null;
+      const nowUtc = new Date();
+      const bdNow = new Date(nowUtc.getTime() + 6 * 3600 * 1000);
+      const dayNamesBn = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+      const todayBn = dayNamesBn[bdNow.getUTCDay()];
+      const openDays = Array.isArray(sched.openDays) ? sched.openDays : [];
+      if (openDays.length > 0 && !openDays.includes(todayBn)) return 'closed';
+      const openMin = parseWebTimeToMinutes(sched.openTime);
+      const closeMin = parseWebTimeToMinutes(sched.closeTime);
+      if (openMin === null || closeMin === null) return null;
+      const curMin = bdNow.getUTCHours() * 60 + bdNow.getUTCMinutes();
+      return (curMin >= openMin && curMin <= closeMin) ? 'open' : 'closed';
+    }
+
+    function renderWebOfficeScheduleHtml(o, compact = false) {
+      const sched = o.officeSchedule || o.schedule;
+      if (!sched || !sched.hasSchedule || !sched.openTime || !sched.closeTime) {
+        return `
+          <div style="margin-top:8px;padding:7px 10px;border-radius:10px;background:#F5F7F5;border:1px dashed #CFD8DC;display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#78909C;">
+            <i class="fa-regular fa-clock"></i>
+            <span>কোন সিডিউল এড নেই</span>
+          </div>`;
+      }
+      const status = isWebOfficeOpenNowBd(sched);
+      const statusPill = status === 'open'
+        ? `<span style="display:inline-flex;align-items:center;gap:5px;background:#E8F5E9;color:#1B5E20;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:12px;"><span class="office-live-dot" style="background:#2E7D32;width:7px;height:7px;"></span> এখন খোলা</span>`
+        : status === 'closed'
+          ? `<span style="display:inline-flex;align-items:center;gap:5px;background:#FFEBEE;color:#C62828;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:12px;"><span style="width:7px;height:7px;border-radius:50%;background:#E53935;display:inline-block;"></span> এখন বন্ধ</span>`
+          : '';
+      const openDays = Array.isArray(sched.openDays) ? sched.openDays : [];
+      const closedDays = Array.isArray(sched.closedDays) ? sched.closedDays : [];
+      const daysHtml = !compact ? `
+        ${openDays.length > 0 ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">${openDays.map(d => `<span style="background:#E8F5E9;color:#1B5E20;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:8px;">${d}</span>`).join('')}</div>` : ''}
+        ${closedDays.length > 0 ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">${closedDays.map(d => `<span style="background:#FFEBEE;color:#C62828;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:8px;">বন্ধ: ${d}</span>`).join('')}</div>` : ''}
+        ${sched.customNote ? `<div style="font-size:11px;color:#546E7A;margin-top:5px;"><i class="fa-solid fa-circle-info" style="color:#0288D1;"></i> ${sched.customNote}</div>` : ''}
+      ` : '';
+      return `
+        <div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#F8FAF7;border:1px solid #DCEDC8;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;font-weight:700;color:#1B5E20;"><i class="fa-regular fa-clock"></i> খোলা: <span style="font-family:monospace;">${sched.openTime}</span> — বন্ধ: <span style="font-family:monospace;">${sched.closeTime}</span></span>
+            ${statusPill}
+          </div>
+          ${daysHtml}
+        </div>`;
     }
 
     function renderWebAgriOfficeListAndPins() {
@@ -25389,7 +26221,7 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
         const bounds = [];
         const greenIcon = L.divIcon({
           className: 'web-agri-green-pin',
-          html: '<div style="width:30px;height:30px;border-radius:50% 50% 50% 0;background:#1B5E20;border:2.5px solid #fff;transform:rotate(-45deg);box-shadow:0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;"><div style="width:9px;height:9px;background:#A5D6A7;border-radius:50%;transform:rotate(45deg);"></div></div>',
+          html: '<div class="office-pin-pulse" style="width:30px;height:30px;border-radius:50% 50% 50% 0;background:linear-gradient(135deg,#2E7D32,#1B5E20);border:2.5px solid #fff;transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;"><div style="width:9px;height:9px;background:#A5D6A7;border-radius:50%;transform:rotate(45deg);"></div></div>',
           iconSize: [30, 30],
           iconAnchor: [15, 30]
         });
@@ -25397,10 +26229,12 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
         filtered.forEach(o => {
           const lat = Number(o.latitude);
           const lng = Number(o.longitude);
-          if (!isNaN(lat) && !isNaN(lng)) {
+          if (!isNaN(lat) && !isNaN(lng) && lat >= 20.3 && lat <= 26.7 && lng >= 88.0 && lng <= 92.7) {
             bounds.push([lat, lng]);
-            const marker = L.marker([lat, lng], { icon: greenIcon }).addTo(webAgriOfficeMarkersLayer);
+            const marker = L.marker([lat, lng], { icon: greenIcon });
+            marker.bindPopup(`<div style="font-family:'Hind Siliguri',sans-serif;min-width:160px;"><b style="color:#1B5E20;">${o.officeName || ''}</b><br/><span style="font-size:11px;color:#546E7A;">${o.upazila || o.upazilaBnName || ''}, ${o.district || o.districtBnName || ''}</span></div>`);
             marker.on('click', () => openWebAgriOfficeDetail(o));
+            webAgriOfficeMarkersLayer.addLayer(marker);
           }
         });
 
@@ -25413,44 +26247,65 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
       if (filtered.length === 0) {
         container.innerHTML = `
           <div style="text-align: center; padding: 36px 20px; background: #fff; border-radius: 16px; border: 1px dashed #CFD8DC;">
-            <i class="fa-solid fa-building-circle-exclamation" style="font-size: 36px; color: #90A4AE; margin-bottom: 10px; display: block;"></i>
+            <i class="fa-solid fa-building-circle-exclamation office-empty-float" style="font-size: 38px; color: #90A4AE; margin-bottom: 10px; display: block;"></i>
             <div style="font-size: 14px; font-weight: 700; color: #37474F;">এই জেলা/উপজেলায় এখনো কোনো যাচাইকৃত কৃষি অফিসের তথ্য যুক্ত করা হয়নি</div>
           </div>`;
         return;
       }
 
-      container.innerHTML = filtered.map(o => {
+      container.innerHTML = filtered.map((o, idx) => {
         const lat = Number(o.latitude);
         const lng = Number(o.longitude);
+        const addr = o.address || o.fullAddress || '';
+        const phone = o.phone || o.phoneNumber || o.officerPhone || '';
+        const upaName = o.upazila || o.upazilaBnName || '';
+        const distName = o.district || o.districtBnName || '';
+        const officerName = o.officerName || '';
+        const officerDesig = o.officerDesignation || '';
+        const photoUrl = getWebOfficePhotoUrl(o);
         let distBadge = '';
         if (webAgriOfficeUserPos && !isNaN(lat) && !isNaN(lng)) {
           const km = calcHaversineKm(webAgriOfficeUserPos.lat, webAgriOfficeUserPos.lng, lat, lng);
-          distBadge = `<span style="background:#E1F5FE;color:#0288D1;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;">${km.toFixed(1)} km দূরে</span>`;
+          distBadge = `<span style="background:#E1F5FE;color:#0288D1;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap;">${km.toFixed(1)} km দূরে</span>`;
         }
         const safeId = (o.id || '').replace(/'/g, "\\'");
+        const safePhoto = photoUrl.replace(/'/g, "\\'");
+        const safeCap = (officerName || o.officeName || '').replace(/'/g, "\\'");
+        const avatarHtml = photoUrl
+          ? `<img src="${photoUrl}" onclick="event.stopPropagation();openWebOfficePhotoPreview('${safePhoto}','${safeCap}');" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #2E7D32;box-shadow:0 2px 6px rgba(46,125,50,0.22);flex-shrink:0;" /><div style="display:none;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#E8F5E9,#C8E6C9);align-items:center;justify-content:center;color:#1B5E20;font-size:18px;border:2px solid #A5D6A7;flex-shrink:0;"><i class="fa-solid fa-user-tie"></i></div>`
+          : `<div style="display:flex;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#E8F5E9,#C8E6C9);align-items:center;justify-content:center;color:#1B5E20;font-size:18px;border:2px solid #A5D6A7;flex-shrink:0;"><i class="fa-solid fa-user-tie"></i></div>`;
+
         return `
-          <div onclick="focusAndOpenWebOffice('${safeId}')"
-            style="background: #fff; border-radius: 14px; padding: 14px; margin-bottom: 12px; border: 1px solid #E2E8E2; box-shadow: 0 2px 8px rgba(0,0,0,0.03); cursor: pointer;">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px;">
-              <div style="font-size: 14.5px; font-weight: 700; color: #1B5E20;">${o.officeName || ''}</div>
-              ${distBadge}
+          <div class="office-card-anim" onclick="focusAndOpenWebOffice('${safeId}')"
+            style="animation-delay:${Math.min(idx * 55, 350)}ms; background: #fff; border-radius: 16px; padding: 14px; margin-bottom: 12px; border: 1px solid #DCE8DC; box-shadow: 0 3px 12px rgba(27,94,32,0.06); cursor: pointer;">
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
+              ${avatarHtml}
+              <div style="flex: 1; min-width: 0;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 6px;">
+                  <div style="font-size: 14.5px; font-weight: 800; color: #1B5E20; line-height: 1.3;">${o.officeName || ''}</div>
+                  ${distBadge}
+                </div>
+                ${officerName ? `<div style="font-size:12px;font-weight:700;color:#37474F;margin-top:2px;">${officerName}${officerDesig ? ` <span style="font-weight:500;color:#607D8B;">• ${officerDesig}</span>` : ''}</div>` : ''}
+              </div>
             </div>
-            <div style="margin-bottom: 6px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom: 6px;">
               <span style="background: #E8F5E9; color: #2E7D32; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;">${o.officeType || 'কৃষি অফিস'}</span>
+              <span style="background: #E8F5E9; color: #1B5E20; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;"><i class="fa-solid fa-circle-check"></i> যাচাইকৃত</span>
             </div>
             <div style="font-size: 12.5px; color: #546E7A; margin-bottom: 8px;">
-              <i class="fa-solid fa-location-dot" style="color:#2E7D32;"></i> ${o.fullAddress || ''}${o.upazilaBnName ? ', ' + o.upazilaBnName : ''}${o.districtBnName ? ', ' + o.districtBnName : ''}
+              <i class="fa-solid fa-location-dot" style="color:#2E7D32;"></i> ${addr}${upaName ? ', ' + upaName : ''}${distName ? ', ' + distName : ''}
             </div>
             <div style="display: flex; gap: 8px; align-items: center;">
-              <a href="tel:${o.phoneNumber || ''}" onclick="event.stopPropagation();"
-                style="flex: 1; text-decoration: none; text-align: center; background: #E8F5E9; color: #1B5E20; padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 700;">
-                <i class="fa-solid fa-phone"></i> ${o.phoneNumber || 'নম্বর নেই'}
+              <a href="tel:${phone}" onclick="event.stopPropagation();"
+                style="flex: 1; text-decoration: none; text-align: center; background: #E8F5E9; color: #1B5E20; padding: 8px 10px; border-radius: 10px; font-size: 12px; font-weight: 700;">
+                <i class="fa-solid fa-phone"></i> ${phone || 'নম্বর নেই'}
               </a>
               <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" onclick="event.stopPropagation();"
-                style="flex: 1; text-decoration: none; text-align: center; background: #00897B; color: #fff; padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 700;">
+                style="flex: 1; text-decoration: none; text-align: center; background: linear-gradient(135deg,#00897B,#1B5E20); color: #fff; padding: 8px 10px; border-radius: 10px; font-size: 12px; font-weight: 700;">
                 <i class="fa-solid fa-diamond-turn-right"></i> ডিরেকশন
               </a>
             </div>
+            ${renderWebOfficeScheduleHtml(o, true)}
           </div>`;
       }).join('');
     }
@@ -25472,31 +26327,60 @@ ${webSelectedDiseaseFile ? `- ব্যবহারকারী একটি ছ
       if (!modal || !body || !o) return;
       const lat = Number(o.latitude);
       const lng = Number(o.longitude);
-      let distHtml = '';
+      const addr = o.address || o.fullAddress || 'ঠিকানা উল্লেখ নেই';
+      const phone = o.phone || o.phoneNumber || o.officerPhone || '';
+      const officerName = o.officerName || '';
+      const officerDesignation = o.officerDesignation || '';
+      const officerPhotoUrl = getWebOfficePhotoUrl(o);
+      const safePhoto = officerPhotoUrl.replace(/'/g, "\\'");
+      const safeCap = (officerName || o.officeName || '').replace(/'/g, "\\'");
+      const divName = o.division || o.divisionBnName || o.divisionName || '-';
+      const distName = o.district || o.districtBnName || o.districtName || '-';
+      const upaName = o.upazila || o.upazilaBnName || o.upazilaName || '-';
+      let distHtml = `<div style="font-size:12px;font-weight:600;color:#607D8B;margin-bottom:10px;"><i class="fa-solid fa-location-crosshairs" style="color:#0288D1;"></i> লোকেশন চালু করলে দূরত্ব দেখাবে</div>`;
       if (webAgriOfficeUserPos && !isNaN(lat) && !isNaN(lng)) {
         const km = calcHaversineKm(webAgriOfficeUserPos.lat, webAgriOfficeUserPos.lng, lat, lng);
-        distHtml = `<div style="font-size:12.5px;font-weight:700;color:#0288D1;margin-bottom:8px;"><i class="fa-solid fa-route"></i> আপনার অবস্থান থেকে ${km.toFixed(1)} km দূরে</div>`;
+        distHtml = `<div style="font-size:12.5px;font-weight:700;color:#0288D1;margin-bottom:10px;"><i class="fa-solid fa-route"></i> আপনার অবস্থান থেকে ${km.toFixed(1)} km দূরে</div>`;
       }
+      const officerHtml = (officerName || officerPhotoUrl) ? `
+        <div style="display:flex;align-items:center;gap:12px;background:#F1F8E9;border:1px solid #C8E6C9;border-radius:12px;padding:10px 12px;margin-bottom:10px;">
+          ${officerPhotoUrl
+            ? `<img src="${officerPhotoUrl}" onclick="openWebOfficePhotoPreview('${safePhoto}','${safeCap}')" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" style="width:54px;height:54px;border-radius:50%;object-fit:cover;border:2px solid #2E7D32;cursor:pointer;flex-shrink:0;" /><div style="display:none;width:54px;height:54px;border-radius:50%;background:#C8E6C9;align-items:center;justify-content:center;color:#1B5E20;font-size:20px;flex-shrink:0;"><i class="fa-solid fa-user-tie"></i></div>`
+            : `<div style="display:flex;width:54px;height:54px;border-radius:50%;background:#C8E6C9;align-items:center;justify-content:center;color:#1B5E20;font-size:20px;flex-shrink:0;"><i class="fa-solid fa-user-tie"></i></div>`
+          }
+          <div>
+            <div style="font-size:14px;font-weight:800;color:#1B5E20;">${officerName || 'দায়িত্বপ্রাপ্ত কৃষি কর্মকর্তা'}</div>
+            ${officerDesignation ? `<div style="font-size:12px;font-weight:600;color:#455A64;">${officerDesignation}</div>` : ''}
+            ${officerPhotoUrl ? `<div style="font-size:10.5px;color:#2E7D32;margin-top:2px;"><i class="fa-solid fa-magnifying-glass-plus"></i> বড় করে দেখতে ছবিতে ট্যাপ করুন</div>` : ''}
+          </div>
+        </div>` : '';
       body.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
           <h3 style="margin:0;font-size:17px;font-weight:800;color:#1B5E20;">${o.officeName || ''}</h3>
           <button onclick="closeWebAgriOfficeDetail()" style="background:none;border:none;font-size:20px;color:#78909C;cursor:pointer;">✕</button>
         </div>
-        <div style="margin-bottom:10px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
           <span style="background:#E8F5E9;color:#2E7D32;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:8px;">${o.officeType || 'কৃষি অফিস'}</span>
+          <span style="background:#E8F5E9;color:#1B5E20;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:8px;"><i class="fa-solid fa-circle-check"></i> যাচাইকৃত</span>
         </div>
+        ${officerHtml}
         ${distHtml}
-        <div style="font-size:13.5px;color:#37474F;line-height:1.5;margin-bottom:12px;">
-          <i class="fa-solid fa-location-dot" style="color:#2E7D32;"></i> ${o.fullAddress || ''}<br/>
-          <span style="font-size:12px;color:#607D8B;">${o.upazilaBnName || ''}, ${o.districtBnName || ''}, ${o.divisionBnName || ''}</span>
+        <div style="background:#F8FAF7;border:1px solid #E2E8E2;border-radius:12px;padding:10px 12px;font-size:13px;color:#37474F;line-height:1.6;margin-bottom:12px;">
+          <div><b>বিভাগ:</b> ${divName} &bull; <b>জেলা:</b> ${distName} &bull; <b>উপজেলা:</b> ${upaName}</div>
+          <div><b>ঠিকানা:</b> ${addr}</div>
+          <div><b>ফোন:</b> <span style="font-family:monospace;font-weight:700;color:#1B5E20;">${phone || 'নেই'}</span></div>
         </div>
         <div style="display:flex;gap:10px;">
-          <a href="tel:${o.phoneNumber || ''}" style="flex:1;text-decoration:none;text-align:center;background:#E8F5E9;color:#1B5E20;padding:12px;border-radius:12px;font-size:13.5px;font-weight:700;">
-            <i class="fa-solid fa-phone"></i> কল করুন (${o.phoneNumber || 'নেই'})
+          <a href="tel:${phone}" style="flex:1;text-decoration:none;text-align:center;background:#E8F5E9;color:#1B5E20;padding:12px;border-radius:12px;font-size:13.5px;font-weight:700;">
+            <i class="fa-solid fa-phone"></i> Call Now
           </a>
           <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" style="flex:1;text-decoration:none;text-align:center;background:linear-gradient(135deg,#00897B,#1B5E20);color:#fff;padding:12px;border-radius:12px;font-size:13.5px;font-weight:700;">
             <i class="fa-solid fa-diamond-turn-right"></i> Get Directions
           </a>
+        </div>
+        <div style="margin-top:12px;">
+          <div style="font-size:12.5px;font-weight:800;color:#1B5E20;margin-bottom:4px;"><i class="fa-regular fa-clock"></i> অফিস খোলা ও বন্ধের সময়সূচি</div>
+          ${renderWebOfficeScheduleHtml(o, false)}
         </div>
       `;
       modal.classList.add('active');
