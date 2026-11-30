@@ -53,6 +53,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   late final FirestoreService _service;
   late final Stream<QuerySnapshot> _notificationsStream;
 
+  // আল্ট্রা-ফাস্ট লোডিংয়ের জন্য ইন-মেমোরি স্ট্যাটিক ক্যাশ
+  static List<NotificationModel> _cachedNotifications = [];
+  Timer? _safetyTimer;
+  bool _hasDismissedLoading = false;
+
   // ক্যাটাগরি ফিল্টার: 'all' (সব), 'unread' (আনরিড), 'read' (রিড)
   String _activeFilter = 'all';
 
@@ -66,6 +71,37 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         .orderBy('timestamp', descending: true)
         .limit(50)
         .snapshots();
+
+    // আগে থেকে ক্যাশ না থাকলে গ্লোবাল পপআপ লোডিং দেখানো (সেফটি টাইমআউটসহ)
+    if (_cachedNotifications.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_hasDismissedLoading) {
+          GlobalPopup.showLoading(context, message: 'নোটিফিকেশন লোড হচ্ছে...');
+        }
+      });
+      _safetyTimer = Timer(const Duration(milliseconds: 3500), () {
+        _dismissLoading();
+      });
+    }
+  }
+
+  void _dismissLoading() {
+    if (!_hasDismissedLoading) {
+      _hasDismissedLoading = true;
+      _safetyTimer?.cancel();
+      try {
+        if (mounted) {
+          GlobalPopup.hideLoading(context);
+        }
+      } catch (_) {}
+    }
+  }
+
+  @override
+  void dispose() {
+    _safetyTimer?.cancel();
+    _dismissLoading();
+    super.dispose();
   }
 
   @override
@@ -81,20 +117,33 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       child: StreamBuilder<QuerySnapshot>(
         stream: _notificationsStream,
         builder: (context, snapshot) {
-          final isLoading =
-              snapshot.connectionState == ConnectionState.waiting &&
-                  !snapshot.hasData;
+          if (snapshot.hasData || snapshot.hasError) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _dismissLoading();
+            });
+          }
 
           final docs = snapshot.data?.docs ?? [];
           final List<NotificationModel> allNotifications = [];
-          for (final doc in docs) {
-            try {
-              allNotifications.add(NotificationModel.fromFirestore(doc));
-            } catch (e) {
-              debugPrint('NotificationModel parse error for doc ${doc.id}: $e');
+
+          if (docs.isNotEmpty) {
+            for (final doc in docs) {
+              try {
+                allNotifications.add(NotificationModel.fromFirestore(doc));
+              } catch (e) {
+                debugPrint('NotificationModel parse error for doc ${doc.id}: $e');
+              }
             }
+            allNotifications.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+            _cachedNotifications = List.from(allNotifications);
+          } else if (_cachedNotifications.isNotEmpty) {
+            // ০ মিলিসেকেন্ডে ক্যাশ ডাটা স্ক্রিনে রেন্ডার
+            allNotifications.addAll(_cachedNotifications);
           }
-          allNotifications.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+          final isLoading =
+              snapshot.connectionState == ConnectionState.waiting &&
+                  allNotifications.isEmpty;
 
           // Calculate counts (English digits)
           final int totalCount = allNotifications.length;
@@ -115,7 +164,75 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
           Widget bodyContent;
           if (isLoading) {
-            bodyContent = const SizedBox.shrink();
+            // পৃষ্ঠা কখনোই সাদা (blank white) হবে না - ক্লিন স্কেলিটন বা লোডিং স্টেট
+            bodyContent = ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              itemCount: 4,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (_, __) => Container(
+                height: 80,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.04),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF1B5E20),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 140,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade200,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
           } else if (snapshot.hasError) {
             final errStr = snapshot.error.toString();
             final isPermissionDenied = errStr

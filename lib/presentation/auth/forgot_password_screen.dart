@@ -10,6 +10,7 @@ import '../../core/utils/bangla_number_converter.dart';
 import '../../core/widgets/app_warning_dialog.dart';
 import '../../data/services/password_reset_email_service.dart';
 import '../../global_popup/global_popup.dart';
+import 'reset_password_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   final String? initialIdentifier;
@@ -250,17 +251,39 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         context,
         title: 'একাউন্ট পাওয়া গেছে',
         message:
-            'এই ইমেইল ($email) দিয়ে একাউন্ট পাওয়া গেছে (নাম: $displayName)। আপনি কি এখন পাসওয়ার্ড রিসেট লিংক পাঠাতে চান?',
-        confirmText: 'হ্যাঁ, লিংক পাঠান',
+            'এই ইমেইল ($email) দিয়ে একাউন্ট পাওয়া গেছে (নাম: $displayName)। আপনি কি এখন পাসওয়ার্ড রিসেট কোড পাঠাতে চান?',
+        confirmText: 'হ্যাঁ, কোড পাঠান',
         cancelText: 'বাতিল',
         useRootNavigator: true,
       );
 
       if (confirmed != true || !mounted) return;
 
-      GlobalPopup.showLoading(context, message: 'রিসেট লিংক পাঠানো হচ্ছে...');
+      GlobalPopup.showLoading(context, message: 'রিসেট কোড পাঠানো হচ্ছে...');
 
       final token = _generateSecureToken();
+      final rng = Random.secure();
+      int digitLength = 8;
+      String resetCode = '';
+      while (resetCode.isEmpty) {
+        for (int attempt = 0; attempt < 5; attempt++) {
+          final buf = StringBuffer()..write(1 + rng.nextInt(9));
+          for (int i = 1; i < digitLength; i++) {
+            buf.write(rng.nextInt(10));
+          }
+          final candidate = buf.toString();
+          final dup = await FirebaseFirestore.instance
+              .collection('users')
+              .where('passwordResetCode', isEqualTo: candidate)
+              .limit(1)
+              .get();
+          if (dup.docs.isEmpty) {
+            resetCode = candidate;
+            break;
+          }
+        }
+        if (resetCode.isEmpty) digitLength++;
+      }
       final expiresAtMs =
           DateTime.now().millisecondsSinceEpoch + (30 * 60 * 1000);
 
@@ -268,6 +291,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           .collection('users')
           .doc(_resolvedUid!)
           .update({
+        'passwordResetCode': resetCode,
+        'passwordResetCodeLength': digitLength,
+        'passwordResetUsed': false,
         'passwordResetToken': token,
         'passwordResetExpiresAt': expiresAtMs,
         'lastPasswordResetSentAt': FieldValue.serverTimestamp(),
@@ -284,6 +310,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         userName: _resolvedName,
         uid: _resolvedUid!,
         token: token,
+        resetCode: resetCode,
       );
 
       if (!mounted) return;
@@ -291,12 +318,23 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
       await GlobalPopup.success(
         context,
-        title: 'রিসেট লিংক পাঠানো হয়েছে!',
+        title: 'রিসেট কোড ও লিংক পাঠানো হয়েছে!',
         message:
-            'আপনার নিবন্ধিত ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স (বা স্প্যাম ফোল্ডার) চেক করুন।',
+            'আপনার নিবন্ধিত ইমেইলে ৬-সংখ্যার রিসেট কোড ও লিংক পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স (বা স্প্যাম ফোল্ডার) চেক করুন।',
         useRootNavigator: true,
       );
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ResetPasswordScreen(
+              uid: _resolvedUid!,
+              token: token,
+              initialEmail: email,
+            ),
+          ),
+        );
+      }
     } on StateError catch (se) {
       if (mounted) {
         GlobalPopup.hideLoading(context);
@@ -484,6 +522,38 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                         color: Color(0xFF0F766E),
+                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ResetPasswordScreen(
+                            uid: _resolvedUid ?? '',
+                            token: '',
+                            initialEmail: _emailController.text.trim(),
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.vpn_key_outlined, size: 16, color: Color(0xFF0284C7)),
+                    label: const Text(
+                      'কোড পেয়েছেন? নতুন পাসওয়ার্ড সেট করুন',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0284C7),
                       ),
                     ),
                     style: TextButton.styleFrom(

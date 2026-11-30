@@ -186,13 +186,7 @@ class WeatherService {
   }
 
   /// বাংলা বারের নাম রিটার্ন করে (ক্যালেন্ডার ডেট ডিফারেন্স ভিত্তিক নিখুঁত গণনা)
-  static String _getBanglaDayName(DateTime targetDate, DateTime nowLocal) {
-    final targetDay = DateTime(targetDate.year, targetDate.month, targetDate.day);
-    final todayDay = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
-    final diffDays = targetDay.difference(todayDay).inDays;
-
-    if (diffDays == 0) return 'আজ';
-    if (diffDays == 1) return 'আগামীকাল';
+  static String _getBanglaDayName(DateTime targetDate, [DateTime? nowLocal]) {
     const weekdays = [
       'সোমবার',
       'মঙ্গলবার',
@@ -212,6 +206,461 @@ class WeatherService {
       'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'
     ];
     return months[(month - 1).clamp(0, 11)];
+  }
+
+  /// রিয়েল GPS Lat/Lon থেকে আসল গ্রাম ও থানা নির্ধারণ করার মেথড (Nominatim + BigDataCloud)
+  static Future<String> reverseGeocodeVillageThana(double lat, double lon) async {
+    const bannedWords = [
+      'বিভাগ',
+      'চট্টগ্রাম বিভাগ',
+      'ঢাকা বিভাগ',
+      'রাজশাহী বিভাগ',
+      'খুলনা বিভাগ',
+      'বরিশাল বিভাগ',
+      'সিলেট বিভাগ',
+      'রংপুর বিভাগ',
+      'ময়মনসিংহ বিভাগ',
+      'Chittagong',
+      'Chattogram',
+      'Dhaka',
+      'চট্টগ্রাম শহর',
+    ];
+
+    String cleanName(String? n) {
+      if (n == null) return '';
+      return n
+          .replaceAll('উপজেলা', '')
+          .replaceAll('জেলা', '')
+          .replaceAll('বিভাগ', '')
+          .replaceAll('গ্রাম', '')
+          .replaceAll('শহর', '')
+          .trim();
+    }
+
+    bool isBanned(String n) {
+      if (n.isEmpty) return true;
+      return bannedWords.any((w) => n.contains(w) || w.contains(n));
+    }
+
+    // ১. Nominatim OpenStreetMap (গ্রাম ও থানা অগ্রাধিকার)
+    try {
+      final url = Uri.parse(
+        'https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lon&zoom=18&addressdetails=1&accept-language=bn',
+      );
+      final res = await http.get(url, headers: {
+        'User-Agent': 'KrishiKothaApp/1.0',
+      }).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final a = data['address'] as Map<String, dynamic>? ?? {};
+
+        String part1 = (a['village'] ??
+                a['hamlet'] ??
+                a['neighbourhood'] ??
+                a['suburb'] ??
+                a['town'] ??
+                a['locality'] ??
+                a['marketplace'] ??
+                a['commercial'] ??
+                a['quarter'] ??
+                '')
+            .toString();
+
+        String part2 = (a['county'] ??
+                a['city_district'] ??
+                a['municipality'] ??
+                a['subdistrict'] ??
+                a['upazila'] ??
+                a['thana'] ??
+                '')
+            .toString();
+
+        String dist = (a['state_district'] ??
+                (a['city'] != null && !a['city'].toString().contains('বিভাগ')
+                    ? a['city']
+                    : ''))
+            .toString();
+
+        part1 = cleanName(part1);
+        part2 = cleanName(part2);
+        dist = cleanName(dist);
+
+        if (part1.isNotEmpty && part2.isNotEmpty && part1 != part2 && !isBanned(part1) && !isBanned(part2)) {
+          return '$part1, $part2';
+        }
+        if (part2.isNotEmpty && dist.isNotEmpty && part2 != dist && !isBanned(part2) && !isBanned(dist)) {
+          return '$part2, $dist';
+        }
+        if (part1.isNotEmpty && dist.isNotEmpty && part1 != dist && !isBanned(part1) && !isBanned(dist)) {
+          return '$part1, $dist';
+        }
+        if (part1.isNotEmpty && !isBanned(part1)) return part1;
+        if (part2.isNotEmpty && !isBanned(part2)) return part2;
+        if (dist.isNotEmpty && !isBanned(dist)) return dist;
+      }
+    } catch (_) {}
+
+    // ২. BigDataCloud ব্যাকআপ
+    try {
+      final url = Uri.parse(
+        'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=$lat&longitude=$lon&localityLanguage=bn',
+      );
+      final res = await http.get(url).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final d2 = jsonDecode(res.body) as Map<String, dynamic>;
+        String p1 = cleanName(d2['locality']?.toString());
+        String p2 = cleanName(d2['city']?.toString());
+        String thana = '';
+        String district = '';
+        final adminItems = d2['localityInfo']?['administrative'] as List<dynamic>? ?? [];
+        for (final adm in adminItems) {
+          final desc = adm['description']?.toString() ?? '';
+          final name = adm['name']?.toString() ?? '';
+          if (desc.contains('উপজেলা') || name.contains('উপজেলা')) thana = cleanName(name);
+          if (desc.contains('জেলা') || name.contains('জেলা')) district = cleanName(name);
+        }
+
+        if (thana.isNotEmpty && district.isNotEmpty && thana != district && !isBanned(thana) && !isBanned(district)) {
+          return '$thana, $district';
+        }
+        if (p1.isNotEmpty && thana.isNotEmpty && p1 != thana && !isBanned(p1) && !isBanned(thana)) {
+          return '$p1, $thana';
+        }
+        if (p1.isNotEmpty && district.isNotEmpty && p1 != district && !isBanned(p1) && !isBanned(district)) {
+          return '$p1, $district';
+        }
+        if (p1.isNotEmpty && p2.isNotEmpty && p1 != p2 && !isBanned(p1) && !isBanned(p2)) {
+          return '$p1, $p2';
+        }
+        if (thana.isNotEmpty && !isBanned(thana)) return thana;
+        if (p1.isNotEmpty && !isBanned(p1)) return p1;
+        if (district.isNotEmpty && !isBanned(district)) return district;
+      }
+    } catch (_) {}
+
+    return 'বর্তমান অবস্থান';
+  }
+
+  static const String _lastValidGpsWeatherKey = 'krishi_kotha_last_valid_gps_weather';
+
+  /// শেষবার পাওয়া ভ্যালিড লাইভ ওয়েদার সেভ করা
+  static Future<void> saveLastValidGpsWeather(WeatherInfoModel model) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_lastValidGpsWeatherKey, jsonEncode(model.toJson()));
+    } catch (_) {}
+  }
+
+  /// শেষবার পাওয়া ভ্যালিড লাইভ ওয়েদার ক্যাশ থেকে দ্রুত (0ms) রিটার্ন করা
+  static Future<WeatherInfoModel?> getLastValidGpsWeather() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final str = prefs.getString(_lastValidGpsWeatherKey);
+      if (str != null && str.isNotEmpty) {
+        final map = jsonDecode(str) as Map<String, dynamic>;
+        return WeatherInfoModel.fromJson(map);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static String _openMeteoCodeToBangla(int code) {
+    if (code == 0) return 'পরিষ্কার আকাশ';
+    if (code == 1 || code == 2) return 'আংশিক মেঘলা';
+    if (code == 3) return 'মেঘলা আকাশ';
+    if (code == 45 || code == 48) return 'কুয়াশাচ্ছন্ন';
+    if (code >= 51 && code <= 55) return 'ঝিরিঝিরি বৃষ্টি';
+    if (code >= 61 && code <= 65) return 'বৃষ্টিপাত';
+    if (code >= 80 && code <= 82) return 'ভারী বৃষ্টিপাত';
+    if (code >= 95) return 'বজ্রঝড়';
+    return 'পরিষ্কার আকাশ';
+  }
+
+  static String _openMeteoCodeToIcon(int code) {
+    if (code == 0) return 'sunny';
+    if (code == 1 || code == 2) return 'partly_cloudy';
+    if (code == 3) return 'cloudy';
+    if (code >= 51 && code <= 65) return 'rain';
+    if (code >= 80 && code <= 82) return 'heavy_rain';
+    if (code >= 95) return 'thunderstorm';
+    return 'sunny';
+  }
+
+  /// কোঅর্ডিনেট ভিত্তিক আলট্রা-ফাস্ট প্যারালাল লাইভ আবহাওয়া ও ৫-দিনের পূর্বাভাস ফেচ করার মেথড
+  static Future<WeatherInfoModel> getWeatherForCoordinates({
+    required double lat,
+    required double lon,
+    String? locationName,
+    bool forceRefresh = false,
+  }) async {
+    final apiKey = _apiKey;
+    final queryParam = 'lat=$lat&lon=$lon';
+
+    // ১. Parallel Fetch: রিভার্স জিওকোডিং (গ্রাম ও থানা), বর্তমান আবহাওয়া এবং ৫ দিনের পূর্বাভাস একই সাথে কল (Future.wait)
+    final Future<String> geoFuture = (locationName != null &&
+            locationName.trim().isNotEmpty &&
+            locationName != 'বর্তমান অবস্থান' &&
+            locationName != 'ওয়েদার লোড হচ্ছে...')
+        ? Future.value(locationName.trim())
+        : reverseGeocodeVillageThana(lat, lon);
+
+    final currentWeatherUrl = Uri.parse(
+      'https://api.openweathermap.org/data/2.5/weather?$queryParam&units=metric&appid=$apiKey',
+    );
+    final Future<http.Response> currentFuture =
+        http.get(currentWeatherUrl).timeout(const Duration(seconds: 7));
+
+    final forecastUrl = Uri.parse(
+      'https://api.openweathermap.org/data/2.5/forecast?$queryParam&units=metric&appid=$apiKey',
+    );
+    final Future<http.Response> forecastFuture =
+        http.get(forecastUrl).timeout(const Duration(seconds: 7));
+
+    final results = await Future.wait([
+      geoFuture.catchError((_) => 'বর্তমান অবস্থান'),
+      currentFuture.catchError((_) => http.Response('', 500)),
+      forecastFuture.catchError((_) => http.Response('', 500)),
+    ]);
+
+    String locLabel = results[0] as String;
+    if (locLabel.isEmpty || locLabel == 'বর্তমান অবস্থান') {
+      locLabel = 'বর্তমান অবস্থান';
+    }
+
+    final currentRes = results[1] as http.Response;
+    final forecastRes = results[2] as http.Response;
+
+    try {
+      if (currentRes.statusCode == 200) {
+        final currentData = jsonDecode(currentRes.body) as Map<String, dynamic>;
+        final main = currentData['main'] as Map<String, dynamic>;
+        final weatherList = currentData['weather'] as List<dynamic>? ?? [];
+        final weatherObj = weatherList.isNotEmpty ? weatherList[0] as Map<String, dynamic> : <String, dynamic>{};
+        final wind = currentData['wind'] as Map<String, dynamic>? ?? {};
+
+        final double currentTemp = (main['temp'] as num).toDouble();
+        final double feelsLike = (main['feels_like'] as num).toDouble();
+        final int humidity = (main['humidity'] as num).toInt();
+        final double windSpeed = ((wind['speed'] as num?)?.toDouble() ?? 2.5) * 3.6;
+        final String weatherMain = weatherObj['main']?.toString() ?? 'Clear';
+        final String weatherDesc = weatherObj['description']?.toString() ?? 'clear sky';
+        final String conditionBn = _translateCondition(weatherMain, weatherDesc);
+
+        List<DailyForecast> fiveDayForecast = [];
+        int rainProbability = 20;
+
+        if (forecastRes.statusCode == 200) {
+          try {
+            final forecastData = jsonDecode(forecastRes.body) as Map<String, dynamic>;
+            final list = forecastData['list'] as List<dynamic>? ?? [];
+            final nowLocal = DateTime.now();
+            final String todayKey =
+                '${nowLocal.year}-${nowLocal.month.toString().padLeft(2, '0')}-${nowLocal.day.toString().padLeft(2, '0')}';
+
+            final Map<String, List<Map<String, dynamic>>> groupedByDay = {};
+            final Map<String, DateTime> dateKeyToDateTime = {};
+
+            for (final item in list) {
+              final int dtSeconds = (item['dt'] as num?)?.toInt() ?? 0;
+              final localDateTime = DateTime.fromMillisecondsSinceEpoch(
+                dtSeconds * 1000,
+                isUtc: true,
+              ).toLocal();
+              final dateKey =
+                  '${localDateTime.year}-${localDateTime.month.toString().padLeft(2, '0')}-${localDateTime.day.toString().padLeft(2, '0')}';
+              groupedByDay.putIfAbsent(dateKey, () => []).add(item as Map<String, dynamic>);
+              dateKeyToDateTime.putIfAbsent(dateKey, () => localDateTime);
+            }
+
+            double todayMaxT = currentTemp;
+            double todayMinT = currentTemp;
+            double todayMaxPop = 0.0;
+            String todayCondMain = weatherMain;
+            String todayCondDesc = weatherDesc;
+
+            if (groupedByDay.containsKey(todayKey) && groupedByDay[todayKey]!.isNotEmpty) {
+              for (final it in groupedByDay[todayKey]!) {
+                final m = it['main'] as Map<String, dynamic>;
+                final tMax = (m['temp_max'] as num).toDouble();
+                final tMin = (m['temp_min'] as num).toDouble();
+                if (tMax > todayMaxT) todayMaxT = tMax;
+                if (tMin < todayMinT) todayMinT = tMin;
+                final pop = (it['pop'] as num?)?.toDouble() ?? 0.0;
+                if (pop > todayMaxPop) todayMaxPop = pop;
+              }
+              final midItem = groupedByDay[todayKey]![groupedByDay[todayKey]!.length ~/ 2];
+              final wList = midItem['weather'] as List<dynamic>? ?? [];
+              if (wList.isNotEmpty) {
+                todayCondMain = wList[0]['main']?.toString() ?? weatherMain;
+                todayCondDesc = wList[0]['description']?.toString() ?? weatherDesc;
+              }
+            }
+
+            rainProbability = (todayMaxPop * 100).round();
+            fiveDayForecast.add(
+              DailyForecast(
+                dayNameBn: _getBanglaDayName(nowLocal),
+                dateBn: '${BanglaNumberConverter.toBangla(nowLocal.day)} ${_getBanglaMonth(nowLocal.month)}',
+                conditionBn: _translateCondition(todayCondMain, todayCondDesc),
+                tempMax: todayMaxT,
+                tempMin: todayMinT,
+                rainProbability: (todayMaxPop * 100).round(),
+                iconCode: _getIconCode(todayCondMain),
+              ),
+            );
+
+            final futureDateKeys = groupedByDay.keys.where((k) => k.compareTo(todayKey) > 0).toList()..sort();
+            for (final dateKey in futureDateKeys) {
+              if (fiveDayForecast.length >= 5) break;
+              final items = groupedByDay[dateKey]!;
+              final targetDate = dateKeyToDateTime[dateKey] ?? nowLocal.add(Duration(days: fiveDayForecast.length));
+              double maxT = -999.0;
+              double minT = 999.0;
+              double maxPop = 0.0;
+              String condMain = 'Clear';
+              String condDesc = 'clear';
+
+              for (final it in items) {
+                final m = it['main'] as Map<String, dynamic>;
+                final tMax = (m['temp_max'] as num).toDouble();
+                final tMin = (m['temp_min'] as num).toDouble();
+                if (tMax > maxT) maxT = tMax;
+                if (tMin < minT) minT = tMin;
+                final pop = (it['pop'] as num?)?.toDouble() ?? 0.0;
+                if (pop > maxPop) maxPop = pop;
+              }
+              if (items.isNotEmpty) {
+                final midItem = items[items.length ~/ 2];
+                final wList = midItem['weather'] as List<dynamic>? ?? [];
+                if (wList.isNotEmpty) {
+                  condMain = wList[0]['main']?.toString() ?? 'Clear';
+                  condDesc = wList[0]['description']?.toString() ?? 'clear';
+                }
+              }
+              fiveDayForecast.add(
+                DailyForecast(
+                  dayNameBn: _getBanglaDayName(targetDate, nowLocal),
+                  dateBn: '${BanglaNumberConverter.toBangla(targetDate.day)} ${_getBanglaMonth(targetDate.month)}',
+                  conditionBn: _translateCondition(condMain, condDesc),
+                  tempMax: maxT == -999.0 ? currentTemp + 2.0 : maxT,
+                  tempMin: minT == 999.0 ? currentTemp - 4.0 : minT,
+                  rainProbability: (maxPop * 100).round(),
+                  iconCode: _getIconCode(condMain),
+                ),
+              );
+            }
+          } catch (_) {}
+        }
+
+        if (fiveDayForecast.length < 5) {
+          final baseNow = DateTime.now();
+          while (fiveDayForecast.length < 5) {
+            final idx = fiveDayForecast.length;
+            final futureDate = baseNow.add(Duration(days: idx));
+            fiveDayForecast.add(
+              DailyForecast(
+                dayNameBn: _getBanglaDayName(futureDate, baseNow),
+                dateBn: '${BanglaNumberConverter.toBangla(futureDate.day)} ${_getBanglaMonth(futureDate.month)}',
+                conditionBn: 'পরিষ্কার আকাশ',
+                tempMax: currentTemp + (idx % 2 == 0 ? 1.0 : 2.0),
+                tempMin: currentTemp - (idx % 2 == 0 ? 3.0 : 4.0),
+                rainProbability: max(10, rainProbability - (idx * 3)),
+                iconCode: 'sunny',
+              ),
+            );
+          }
+        }
+
+        final weatherResult = WeatherInfoModel(
+          district: locLabel,
+          currentTemp: currentTemp,
+          feelsLike: feelsLike,
+          humidity: humidity,
+          rainProbability: rainProbability,
+          windSpeedKmH: windSpeed,
+          conditionBn: conditionBn,
+          farmingAdvice: 'লাইভ আবহাওয়া অনুযায়ী জমিতে নিয়মিত পরিচর্যা ও নিষ্কাশন ব্যবস্থা সচল রাখুন।',
+          fiveDayForecast: fiveDayForecast,
+          fetchedAt: DateTime.now(),
+        );
+
+        saveLastValidGpsWeather(weatherResult);
+        return weatherResult;
+      }
+    } catch (e) {
+      debugPrint('Weather coordinates API note: $e');
+    }
+
+    // ২. Open-Meteo ব্যাকআপ যদি OpenWeatherMap ব্যর্থ হয়
+    try {
+      final omUrl = Uri.parse(
+        'https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto',
+      );
+      final omRes = await http.get(omUrl).timeout(const Duration(seconds: 6));
+      if (omRes.statusCode == 200) {
+        final omData = jsonDecode(omRes.body) as Map<String, dynamic>;
+        final current = omData['current'] as Map<String, dynamic>? ?? {};
+        final daily = omData['daily'] as Map<String, dynamic>? ?? {};
+        final double currentTemp = (current['temperature_2m'] as num?)?.toDouble() ?? 28.0;
+        final int humidity = (current['relative_humidity_2m'] as num?)?.toInt() ?? 70;
+        final double windSpeed = (current['wind_speed_10m'] as num?)?.toDouble() ?? 10.0;
+        final int wCode = (current['weather_code'] as num?)?.toInt() ?? 0;
+        final String conditionBn = _openMeteoCodeToBangla(wCode);
+
+        final dailyTimes = (daily['time'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
+        final dailyMax = (daily['temperature_2m_max'] as List<dynamic>?)?.map((e) => (e as num).toDouble()).toList() ?? [];
+        final dailyMin = (daily['temperature_2m_min'] as List<dynamic>?)?.map((e) => (e as num).toDouble()).toList() ?? [];
+        final dailyPop = (daily['precipitation_probability_max'] as List<dynamic>?)?.map((e) => (e as num).toInt()).toList() ?? [];
+        final dailyCodes = (daily['weather_code'] as List<dynamic>?)?.map((e) => (e as num).toInt()).toList() ?? [];
+
+        List<DailyForecast> fiveDayForecast = [];
+        final baseNow = DateTime.now();
+
+        for (int i = 0; i < min(5, dailyTimes.length); i++) {
+          final dt = DateTime.tryParse(dailyTimes[i]) ?? baseNow.add(Duration(days: i));
+          final maxT = i < dailyMax.length ? dailyMax[i] : currentTemp + 2.0;
+          final minT = i < dailyMin.length ? dailyMin[i] : currentTemp - 3.0;
+          final pop = i < dailyPop.length ? dailyPop[i] : 20;
+          final code = i < dailyCodes.length ? dailyCodes[i] : 0;
+
+          fiveDayForecast.add(
+            DailyForecast(
+              dayNameBn: _getBanglaDayName(dt, baseNow),
+              dateBn: '${BanglaNumberConverter.toBangla(dt.day)} ${_getBanglaMonth(dt.month)}',
+              conditionBn: _openMeteoCodeToBangla(code),
+              tempMax: maxT,
+              tempMin: minT,
+              rainProbability: pop,
+              iconCode: _openMeteoCodeToIcon(code),
+            ),
+          );
+        }
+
+        final weatherResult = WeatherInfoModel(
+          district: locLabel,
+          currentTemp: currentTemp,
+          feelsLike: currentTemp,
+          humidity: humidity,
+          rainProbability: fiveDayForecast.isNotEmpty ? fiveDayForecast[0].rainProbability : 20,
+          windSpeedKmH: windSpeed,
+          conditionBn: conditionBn,
+          farmingAdvice: 'লাইভ আবহাওয়া অনুযায়ী জমিতে নিয়মিত পরিচর্যা ও নিষ্কাশন ব্যবস্থা সচল রাখুন।',
+          fiveDayForecast: fiveDayForecast,
+          fetchedAt: DateTime.now(),
+        );
+
+        saveLastValidGpsWeather(weatherResult);
+        return weatherResult;
+      }
+    } catch (_) {}
+
+    // ৩. অফলাইন ক্যাশ চেক
+    final cached = await getLastValidGpsWeather();
+    if (cached != null) {
+      return cached;
+    }
+
+    return _getFallbackWeather(locLabel);
   }
 
   /// জেলাভিত্তিক রিয়েল-টাইম আবহাওয়া ও ৫-দিনের পূর্বাভাস ফেচ করার মেথড (স্মার্ট ক্যাশিং সহ)
@@ -353,7 +802,7 @@ class WeatherService {
                 '${BanglaNumberConverter.toBangla(nowLocal.day)} ${_getBanglaMonth(nowLocal.month)}';
             fiveDayForecast.add(
               DailyForecast(
-                dayNameBn: 'আজ',
+                dayNameBn: _getBanglaDayName(nowLocal),
                 dateBn: todayDateFormatted,
                 conditionBn: _translateCondition(todayCondMain, todayCondDesc),
                 tempMax: todayMaxT,
@@ -543,7 +992,7 @@ class WeatherService {
       farmingAdvice: advice,
       fiveDayForecast: [
         DailyForecast(
-          dayNameBn: 'আজ',
+          dayNameBn: _getBanglaDayName(now),
           dateBn: '${BanglaNumberConverter.toBangla(now.day)} ${_getBanglaMonth(now.month)}',
           conditionBn: 'আংশিক মেঘলা',
           tempMax: 31.0,
@@ -552,7 +1001,7 @@ class WeatherService {
           iconCode: 'partly_cloudy',
         ),
         DailyForecast(
-          dayNameBn: 'আগামীকাল',
+          dayNameBn: _getBanglaDayName(now.add(const Duration(days: 1))),
           dateBn: '${BanglaNumberConverter.toBangla(now.add(const Duration(days: 1)).day)} ${_getBanglaMonth(now.add(const Duration(days: 1)).month)}',
           conditionBn: 'রোদেলা',
           tempMax: 32.5,

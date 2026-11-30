@@ -16,6 +16,8 @@ class CropDetailScreen extends StatelessWidget {
   final Map<String, dynamic>? cropData;
   final Function(int tabIndex)? onNavigateTab;
 
+  static final Map<String, Stream<DocumentSnapshot<Map<String, dynamic>>>> _cropStreamCache = {};
+
   const CropDetailScreen({
     super.key,
     this.crop,
@@ -49,8 +51,12 @@ class CropDetailScreen extends StatelessWidget {
       stages: [],
     );
 
+    // Read Optimization: প্রতি রিবিল্ডে নতুন স্ন্যাপশট কল না করে মেমরি-ক্যাশড ব্রডকাস্ট স্ট্রীম ব্যবহার
     final cropDocStream = (initialCrop.id.isNotEmpty && initialCrop.id != 'default_crop')
-        ? FirebaseFirestore.instance.collection('crops').doc(initialCrop.id).snapshots()
+        ? _cropStreamCache.putIfAbsent(
+            initialCrop.id,
+            () => FirebaseFirestore.instance.collection('crops').doc(initialCrop.id).snapshots().asBroadcastStream(),
+          )
         : null;
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(

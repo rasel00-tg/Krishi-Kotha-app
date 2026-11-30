@@ -42,6 +42,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String _pickedImageName = '';
   String _currentPhotoUrl = '';
 
+  // Read Optimization: প্রতি কিস্ট্রোকে বা রিবিল্ডে যেন নতুন Stream না তৈরি হয়
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
+  String? _cachedActiveUid;
+
   final ImagePicker _imagePicker = ImagePicker();
 
   @override
@@ -349,15 +353,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final user = auth.user;
     final activeUid = FirebaseAuth.instance.currentUser?.uid ?? user?.uid ?? '';
 
+    // Read Optimization: activeUid পরিবর্তন না হলে একই স্ট্রীম রেফারেন্স ধরে রাখা
+    if (_cachedActiveUid != activeUid || _userDocStream == null) {
+      _cachedActiveUid = activeUid;
+      _userDocStream = (FirebaseService.isFirebaseInitialized && activeUid.isNotEmpty)
+          ? FirebaseFirestore.instance.collection('users').doc(activeUid).snapshots().asBroadcastStream()
+          : const Stream.empty();
+    }
+
     final upazilas = BangladeshLocationData.getUpazilas(_selectedDistrict);
     if (!upazilas.contains(_selectedUpazila) && upazilas.isNotEmpty) {
       _selectedUpazila = upazilas.first;
     }
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: (FirebaseService.isFirebaseInitialized && activeUid.isNotEmpty)
-          ? FirebaseFirestore.instance.collection('users').doc(activeUid).snapshots()
-          : const Stream.empty(),
+      stream: _userDocStream,
       builder: (context, snapshot) {
         if (snapshot.hasData && snapshot.data?.exists == true) {
           _populateInitialData(snapshot.data!.data(), user);

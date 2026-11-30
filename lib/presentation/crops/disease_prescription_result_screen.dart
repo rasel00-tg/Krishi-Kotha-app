@@ -9,15 +9,23 @@ import '../../data/services/prescription_pdf_service.dart';
 /// ২. বিস্তারিত পেজ (No Container, Full Screen Plain View)
 /// সম্পূর্ণ পরিষ্কার, এজ-টু-এজ স্ক্রিন ফিট এবং পড়া সহজ ডিজাইন
 class DiseasePrescriptionResultScreen extends StatelessWidget {
+  static final Map<String, Stream<DiseaseDiagnosisResult?>> _prescriptionStreamCache = {};
+
   final DiseaseDiagnosisResult result;
 
   const DiseasePrescriptionResultScreen({super.key, required this.result});
 
   @override
   Widget build(BuildContext context) {
+    // Read Optimization: প্রতি রিবিল্ডে যেন নতুন async* stream তৈরি না হয়, মেমরি ক্যাশড ব্রডকাস্ট স্ট্রীম
+    final stream = _prescriptionStreamCache.putIfAbsent(
+      result.id,
+      () => DiseaseDetectionService.instance.getPrescriptionLiveStream(result.id).asBroadcastStream(),
+    );
+
     // প্রযুক্তিগত শর্ত: Firestore StreamBuilder বজায় রাখা হয়েছে
     return StreamBuilder<DiseaseDiagnosisResult?>(
-      stream: DiseaseDetectionService.instance.getPrescriptionLiveStream(result.id),
+      stream: stream,
       initialData: result,
       builder: (context, snapshot) {
         // ১. হিস্ট্রি থেকে পূর্ণাঙ্গ ডেটা লোড: লাইভ আপডেট পাওয়া গেলে তা ব্যবহার করবে, অন্যথায় পাস হওয়া মডেল

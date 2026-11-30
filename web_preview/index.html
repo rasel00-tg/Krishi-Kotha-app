@@ -2405,18 +2405,23 @@
                 <div class="location-chip-modern" id="weatherLocationChip" onclick="openDistrictPicker()"
                   title="জেলা নির্বাচন করুন" style="cursor: pointer;">
                   <i class="fa-solid fa-location-dot" style="color: #2E7D32; font-size: 13px;"></i>
-                  <span id="weatherDistrict" style="color: #1B5E20; font-weight: 800; font-size: 12.5px;">ঢাকা</span>
+                  <span id="weatherDistrict" style="color: #1B5E20; font-weight: 800; font-size: 12.5px;">ওয়েদার লোড হচ্ছে...</span>
                   <button class="weather-refresh-btn" id="weatherRefreshBtn"
                     onclick="event.stopPropagation(); manualRefreshWeather();" title="আবহাওয়া রিফ্রেশ">
                     <i class="fa-solid fa-arrows-rotate" id="refreshIcon"></i>
                   </button>
                 </div>
+                <button type="button" id="enableLocationBtn" onclick="requestLiveWeatherLocation()"
+                  style="display: none; margin-top: 6px; padding: 5px 10px; border-radius: 10px; border: none; background: #0F766E; color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; align-items: center; gap: 5px;">
+                  <i class="fa-solid fa-location-crosshairs"></i>
+                  <span>লোকেশন চালু করুন</span>
+                </button>
                 <div class="temp-large-modern">
-                  <span id="tempValue">২৮</span><span class="degree-c">°C</span>
+                  <span id="tempValue">--</span><span class="degree-c">°C</span>
                 </div>
                 <div class="weather-condition-modern">
-                  <i class="fa-solid fa-sun" id="weatherConditionIcon" style="color: #F59E0B; font-size: 14px;"></i>
-                  <span id="weatherCondition">পরিষ্কার আকাশ</span>
+                  <i class="fa-solid fa-spinner fa-spin" id="weatherConditionIcon" style="color: #0F766E; font-size: 14px;"></i>
+                  <span id="weatherCondition">তথ্য খোঁজা হচ্ছে...</span>
                 </div>
               </div>
 
@@ -5985,8 +5990,13 @@
           <button type="button" onclick="executeFullForgotPassword()"
             style="width: 100%; padding: 14px; border-radius: 14px; border: none; background: linear-gradient(135deg, #2E7D32, #1B5E20); color: white; font-size: 15.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 14px rgba(46,125,50,0.32);">
             <i class="fa-solid fa-paper-plane"></i>
-            <span>রিসেট লিঙ্ক পাঠান</span>
+            <span>রিসেট কোড পাঠান</span>
           </button>
+
+          <div style="text-align: center; margin-top: 6px;">
+            <a href="javascript:void(0)" onclick="openWebResetPasswordByCode()"
+              style="font-size: 13px; color: #0284C7; font-weight: 700; text-decoration: none;">কোড পেয়েছেন? নতুন পাসওয়ার্ড সেট করুন</a>
+          </div>
 
           <div style="text-align: center; margin-top: 10px;">
             <a href="javascript:void(0)" onclick="closeForgotPasswordPage()"
@@ -6019,6 +6029,24 @@
         </div>
 
         <div style="display: flex; flex-direction: column; gap: 16px;">
+          <!-- Optional Email (when opened directly by code) -->
+          <div id="resetEmailBox" style="display: none; background: #F8FAFC; border: 1.4px solid #CBD5E1; border-radius: 16px; padding: 12px 14px;">
+            <label style="display: block; font-size: 12.5px; font-weight: 800; color: #0F766E; margin-bottom: 6px;">নিবন্ধিত ইমেইল</label>
+            <input type="email" id="resetEmailInput" placeholder="আপনার ইমেইল লিখুন..."
+              style="width: 100%; border: none; outline: none; background: transparent; font-size: 14px; font-weight: 600; color: #1F2937;" />
+          </div>
+
+          <!-- 8+ digit Unique Reset Code -->
+          <div id="resetCodeBox" style="display: none; background: linear-gradient(135deg, #ECFDF5, #FFFFFF); border: 1.6px solid #10B981; border-radius: 18px; padding: 14px;">
+            <label style="display: block; font-size: 13px; font-weight: 800; color: #0F766E; margin-bottom: 10px;">ইমেইলে পাওয়া কোডটি নিচের ঘরগুলোতে বসান</label>
+            <div id="resetOtpContainer" style="display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 14px;"></div>
+            <button type="button" onclick="verifyWebResetCode()"
+              style="width: 100%; padding: 12px; border-radius: 12px; border: none; background: linear-gradient(135deg, #0F766E, #10B981); color: #fff; font-size: 14.5px; font-weight: 700; cursor: pointer;">
+              কোড যাচাই করুন
+            </button>
+          </div>
+
+          <div id="resetPasswordFieldsBox" style="display: flex; flex-direction: column; gap: 16px;">
           <!-- Colorful Field 1: নতুন পাসওয়ার্ড -->
           <div style="background: linear-gradient(135deg, #ECFDF5, #FFFFFF); border: 1.6px solid #0F766E; border-radius: 18px; padding: 14px; box-shadow: 0 6px 18px rgba(16,185,129,0.12);">
             <label style="display: block; font-size: 13px; font-weight: 800; color: #0F766E; margin-bottom: 6px;">নতুন পাসওয়ার্ড</label>
@@ -6055,6 +6083,7 @@
             <i class="fa-solid fa-circle-check"></i>
             <span>পাসওয়ার্ড পরিবর্তন করুন</span>
           </button>
+          </div>
         </div>
       </div>
     </div>
@@ -6074,6 +6103,127 @@
         </div>
         <img id="startupPopupModalImg" src="" alt="Popup Notification" referrerpolicy="no-referrer" style="max-width: 100%; max-height: 70vh; width: 100%; object-fit: contain; display: block; border-radius: 16px 16px 0 0; opacity: 0; transition: opacity 0.25s ease;" onload="this.style.opacity='1'; const l = document.getElementById('startupPopupLoader'); if (l) l.style.display='none';" onerror="console.error('Web preview popup image failed to load:', this.src); const l2 = document.getElementById('startupPopupLoader'); if (l2) l2.style.display='none';">
         <div id="startupPopupHeadlineText" style="display: none; padding: 14px 16px; font-weight: 700; font-size: 18px; color: #1E293B; text-align: center; width: 100%; line-height: 1.35; box-sizing: border-box;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: WEATHER FORECAST DETAIL (Global Popup Standard with Coloring Heading Bar) -->
+  <div class="modal-overlay" id="weatherDetailModal" onclick="closeWeatherDetailModal()"
+    style="display: none; align-items: center; justify-content: center; z-index: 100002; background: rgba(0,0,0,0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding: 18px; box-sizing: border-box;">
+    <div class="modal-box" onclick="event.stopPropagation()"
+      style="width: 100%; max-width: 440px; border-radius: 24px; background: #ffffff; box-shadow: 0 16px 40px rgba(0,0,0,0.24); overflow: hidden; display: flex; flex-direction: column; animation: modalPopIn 0.26s cubic-bezier(0.16, 1, 0.3, 1);">
+      <!-- Coloring Heading Bar -->
+      <div id="weatherModalHeader"
+        style="padding: 16px 20px; background: linear-gradient(135deg, #0F766E, #0D9488); display: flex; align-items: center; justify-content: space-between; color: #ffffff;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div style="width: 36px; height: 36px; border-radius: 10px; background: rgba(255,255,255,0.2); display: flex; align-items: center; justify-content: center; font-size: 17px;">
+            <i class="fa-solid fa-cloud-sun" id="weatherModalHeaderIcon"></i>
+          </div>
+          <div>
+            <div style="font-size: 16px; font-weight: 800; letter-spacing: -0.2px;">বিস্তারিত আবহাওয়া</div>
+            <div id="weatherModalHeaderSub" style="font-size: 11.5px; opacity: 0.9; font-weight: 600;">বর্তমান অবস্থান</div>
+          </div>
+        </div>
+        <button type="button" onclick="closeWeatherDetailModal()"
+          style="width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.2); border: none; color: #fff; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s;"
+          onmouseover="this.style.background='rgba(255,255,255,0.35)'" onmouseout="this.style.background='rgba(255,255,255,0.2)'">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div style="padding: 20px 22px 24px 22px; max-height: 75vh; overflow-y: auto;">
+        <!-- Top Info: Day & Full Date/Time -->
+        <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 14px; border-bottom: 1px solid #F1F5F9;">
+          <div>
+            <div id="weatherModalDayName" style="font-size: 17px; font-weight: 800; color: #0F172A;">সোমবার</div>
+            <div id="weatherModalFullDate" style="font-size: 12px; font-weight: 600; color: #64748B; margin-top: 2px;">১ ডিসেম্বর ২০২৬</div>
+          </div>
+          <div id="weatherModalLiveBadge" style="padding: 4px 10px; border-radius: 20px; background: #ECFDF5; border: 1px solid #A7F3D0; color: #047857; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; gap: 5px;">
+            <span style="width: 6px; height: 6px; border-radius: 50%; background: #10B981; display: inline-block;"></span>
+            <span id="weatherModalLiveBadgeText">আজকের পূর্বাভাস</span>
+          </div>
+        </div>
+
+        <!-- Center Hero Visual: Weather Icon, Temp & Highlight line -->
+        <div style="text-align: center; padding: 18px 0 14px 0;">
+          <div id="weatherModalHeroIconWrap" style="font-size: 52px; line-height: 1; margin-bottom: 10px; filter: drop-shadow(0 8px 16px rgba(0,0,0,0.12));">
+            <i class="fa-solid fa-sun" style="color: #F59E0B;"></i>
+          </div>
+          <div style="font-size: 34px; font-weight: 900; color: #0F172A; letter-spacing: -0.5px;">
+            <span id="weatherModalHeroTemp">28</span><span style="font-size: 22px; font-weight: 700; color: #64748B;">°C</span>
+          </div>
+          <div id="weatherModalHeroCond" style="font-size: 15px; font-weight: 700; color: #334155; margin-top: 4px;">পরিষ্কার আকাশ</div>
+          <div id="weatherModalHeroHighlight" style="margin-top: 10px; padding: 8px 14px; border-radius: 12px; background: #F8FAFC; border: 1px dashed #CBD5E1; font-size: 12.5px; font-weight: 600; color: #475569; display: inline-block;">
+            <i class="fa-solid fa-circle-info" style="color: #0F766E; margin-right: 5px;"></i>
+            <span id="weatherModalHeroHighlightText">সূর্যোদয় সকাল 6:08 মিনিটে</span>
+          </div>
+        </div>
+
+        <!-- 2×2 Detailed Metric Grid -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px;">
+          <!-- 1. সূর্যোদয় (Sunrise) -->
+          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;">
+            <div style="width: 38px; height: 38px; border-radius: 12px; background: #FEF3C7; color: #D97706; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
+              <i class="fa-solid fa-sun-plant-wilt"></i>
+            </div>
+            <div>
+              <div style="font-size: 11px; font-weight: 600; color: #64748B;">সূর্যোদয়</div>
+              <div id="weatherModalSunrise" style="font-size: 13.5px; font-weight: 800; color: #0F172A; margin-top: 2px;">6:08 AM</div>
+            </div>
+          </div>
+
+          <!-- 2. বাতাস (Wind) -->
+          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;">
+            <div style="width: 38px; height: 38px; border-radius: 12px; background: #E0E7FF; color: #4F46E5; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
+              <i class="fa-solid fa-wind"></i>
+            </div>
+            <div>
+              <div style="font-size: 11px; font-weight: 600; color: #64748B;">বাতাস</div>
+              <div id="weatherModalWind" style="font-size: 13.5px; font-weight: 800; color: #0F172A; margin-top: 2px;">10 km/h</div>
+            </div>
+          </div>
+
+          <!-- 3. সূর্যাস্ত (Sunset) -->
+          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;">
+            <div style="width: 38px; height: 38px; border-radius: 12px; background: #EDE9FE; color: #7C3AED; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
+              <i class="fa-solid fa-moon"></i>
+            </div>
+            <div>
+              <div style="font-size: 11px; font-weight: 600; color: #64748B;">সূর্যাস্ত</div>
+              <div id="weatherModalSunset" style="font-size: 13.5px; font-weight: 800; color: #0F172A; margin-top: 2px;">5:15 PM</div>
+            </div>
+          </div>
+
+          <!-- 4. তাপমাত্রা (Temperature) -->
+          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;">
+            <div style="width: 38px; height: 38px; border-radius: 12px; background: #FEE2E2; color: #DC2626; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
+              <i class="fa-solid fa-temperature-half"></i>
+            </div>
+            <div>
+              <div style="font-size: 11px; font-weight: 600; color: #64748B;">তাপমাত্রা</div>
+              <div id="weatherModalTempRange" style="font-size: 13.5px; font-weight: 800; color: #0F172A; margin-top: 2px;">22°~32°C</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Extra details row: Humidity & Rain -->
+        <div style="display: flex; gap: 10px; margin-top: 10px;">
+          <div style="flex: 1; background: #F0F9FF; border: 1px solid #BAE6FD; border-radius: 12px; padding: 8px 12px; display: flex; align-items: center; justify-content: space-between;">
+            <span style="font-size: 11px; font-weight: 600; color: #0369A1;"><i class="fa-solid fa-droplet" style="color: #0284C7; margin-right: 4px;"></i> আর্দ্রতা</span>
+            <span id="weatherModalHumidity" style="font-size: 12px; font-weight: 800; color: #0C4A6E;">65%</span>
+          </div>
+          <div style="flex: 1; background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 12px; padding: 8px 12px; display: flex; align-items: center; justify-content: space-between;">
+            <span style="font-size: 11px; font-weight: 600; color: #047857;"><i class="fa-solid fa-cloud-rain" style="color: #0F766E; margin-right: 4px;"></i> বৃষ্টির সম্ভাবনা</span>
+            <span id="weatherModalRain" style="font-size: 12px; font-weight: 800; color: #064E3B;">20%</span>
+          </div>
+        </div>
+
+        <!-- Bottom Action Button -->
+        <button type="button" onclick="closeWeatherDetailModal()"
+          style="width: 100%; height: 44px; margin-top: 18px; border-radius: 14px; border: none; background: #0F766E; color: #ffffff; font-size: 14.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; box-shadow: 0 4px 14px rgba(15,118,110,0.25);">
+          ঠিক আছে / বন্ধ করুন
+        </button>
       </div>
     </div>
   </div>
@@ -8424,16 +8574,23 @@
       }
     }
 
-    // Auto-initialize system control listener & Scroll-tied Opacity
+    // হোমপেজ স্ক্রোলে ওয়েদার কার্ডের ফেড-আউট টাইমিং ফিক্স (আসল উচ্চতার সাথে নিখুঁত সিঙ্ক)
     function initWeatherScrollOpacity() {
       const appContent = document.querySelector('.app-content');
       const weatherWrap = document.querySelector('.weather-sticky-wrap');
       if (appContent && weatherWrap) {
-        appContent.addEventListener('scroll', () => {
+        const updateOpacity = () => {
           const st = appContent.scrollTop;
-          const progress = Math.max(0, Math.min(1, (220 - st) / 220));
-          weatherWrap.style.opacity = progress;
-        }, { passive: true });
+          // কার্ডটির আসল উচ্চতার (offsetHeight) সাথে নিখুঁতভাবে সিঙ্ক
+          const weatherH = weatherWrap.offsetHeight || 420;
+          // শুধুমাত্র তখনই সম্পূর্ণ অদৃশ্য (opacity: 0) হবে যখন "প্রয়োজনীয় কৃষি সেবা" একদম টপে চলে আসবে
+          const progress = Math.max(0, Math.min(1, 1 - (st / weatherH)));
+          weatherWrap.style.opacity = progress.toFixed(3);
+          weatherWrap.style.pointerEvents = progress > 0.15 ? 'auto' : 'none';
+        };
+
+        appContent.addEventListener('scroll', updateOpacity, { passive: true });
+        updateOpacity();
       }
     }
 
@@ -9610,7 +9767,14 @@
           if (fbU.phoneNumber) phone = fbU.phoneNumber;
         }
 
-        const snap = await firebase.firestore().collection('agricultural_accounts').get();
+        // Read Optimization: সম্পূর্ণ কালেকশন ডাউনলোড না করে ইউজারের একাউন্ট এবং .limit(50) ব্যবহার
+        let accQuery = firebase.firestore().collection('agricultural_accounts');
+        if (uid) {
+          accQuery = accQuery.where('userId', '==', uid);
+        } else if (phone) {
+          accQuery = accQuery.where('userPhone', '==', phone);
+        }
+        const snap = await accQuery.limit(50).get();
         if (snap && snap.docs && snap.docs.length > 0) {
           const list = [];
           snap.docs.forEach(doc => {
@@ -14399,17 +14563,1035 @@
 
     function getWeatherIconClass(conditionBn) {
       const c = (conditionBn || '').toLowerCase();
-      if (c.includes('বৃষ্টি')) return { icon: 'fa-cloud-rain', color: '#0288D1' };
-      if (c.includes('বজ্র')) return { icon: 'fa-cloud-bolt', color: '#D97706' };
-      if (c.includes('মেঘ')) return { icon: 'fa-cloud', color: '#64748B' };
-      if (c.includes('কুয়াশা') || c.includes('ধোঁয়াশা')) return { icon: 'fa-smog', color: '#78909C' };
+      if (c.includes('বৃষ্টি') || c.includes('rain')) return { icon: 'fa-cloud-showers-heavy', color: '#0284C7' };
+      if (c.includes('বজ্র') || c.includes('thunder')) return { icon: 'fa-cloud-bolt', color: '#4F46E5' };
+      if (c.includes('শীত') || c.includes('ঠান্ডা') || c.includes('তুষার') || c.includes('snow') || c.includes('cold')) return { icon: 'fa-snowflake', color: '#06B6D4' };
+      if (c.includes('মেঘ') || c.includes('cloud')) return { icon: 'fa-cloud', color: '#64748B' };
+      if (c.includes('কুয়াশা') || c.includes('ধোঁয়াশা') || c.includes('mist') || c.includes('fog')) return { icon: 'fa-snowflake', color: '#38BDF8' };
       return { icon: 'fa-sun', color: '#F59E0B' };
     }
 
     const bdWeekdays = ['সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি', 'রবি'];
     const bdMonths = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
 
+    const bdFullWeekdays = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+    const bdFullMonths = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+    let isWeatherLocationOff = false;
+    window.currentFiveDayForecastData = [];
+    const KRISHI_WEATHER_STORAGE_KEY = 'krishi_kotha_last_valid_weather';
+    window._lastValidWeather = null;
+
+    function saveValidWeatherToCache(data) {
+      if (!data) return;
+      try {
+        localStorage.setItem(KRISHI_WEATHER_STORAGE_KEY, JSON.stringify(data));
+      } catch (_) {}
+    }
+
+    function getValidWeatherFromCache() {
+      try {
+        const raw = localStorage.getItem(KRISHI_WEATHER_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.placeName) {
+            // Cleanse any old cached division name or Chittagong fallback
+            if (['চট্টগ্রাম', 'চট্টগ্রাম বিভাগ', 'চট্টগ্রাম শহর', 'Chittagong', 'Chattogram', 'Dhaka', 'ঢাকা'].some(b => parsed.placeName.includes(b))) {
+              localStorage.removeItem(KRISHI_WEATHER_STORAGE_KEY);
+              return null;
+            }
+          }
+          return parsed;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function restoreLastValidWeatherIfAvailable() {
+      const cached = window._lastValidWeather || getValidWeatherFromCache();
+      if (!cached || isWeatherLocationOff) return false;
+
+      const tempEl = document.getElementById('tempValue');
+      if (tempEl && cached.temp !== undefined) tempEl.innerText = toBangla(cached.temp);
+
+      const humEl = document.getElementById('humidityValue');
+      if (humEl && cached.humidity !== undefined) humEl.innerText = toBangla(cached.humidity) + '%';
+
+      const windEl = document.getElementById('windValue');
+      if (windEl && cached.wind !== undefined) windEl.innerText = toBangla(cached.wind) + ' কিমি/ঘ';
+
+      const rainEl = document.getElementById('rainValue');
+      if (rainEl && cached.rain !== undefined) rainEl.innerText = toBangla(cached.rain) + '%';
+
+      const condEl = document.getElementById('weatherCondition');
+      if (condEl && cached.condBn) condEl.innerText = cached.condBn;
+
+      const condIcon = document.getElementById('weatherConditionIcon');
+      if (condIcon && cached.iconConfig) {
+        condIcon.className = 'fa-solid ' + cached.iconConfig.icon;
+        condIcon.style.color = cached.iconConfig.color;
+      }
+
+      if (cached.placeName) {
+        const distEl = document.getElementById('weatherDistrict');
+        if (distEl) distEl.innerText = cached.placeName;
+      }
+
+      const btn = document.getElementById('enableLocationBtn');
+      if (btn) btn.style.display = 'none';
+
+      if (cached.daily && cached.currentDetails) {
+        window.selectedForecastIndex = 0;
+        renderTallColorfulForecastCards(cached.daily, cached.currentDetails);
+      }
+      return true;
+    }
+
+    function renderLoadingWeatherState() {
+      if (isWeatherLocationOff) return;
+      const cached = window._lastValidWeather || getValidWeatherFromCache();
+      if (cached) return; // ০ms ইন্সট্যান্ট ক্যাশ থাকলে লোডিং স্টেট লাগবে না
+
+      const distEl = document.getElementById('weatherDistrict');
+      if (distEl) distEl.innerText = 'ওয়েদার লোড হচ্ছে...';
+
+      const tempEl = document.getElementById('tempValue');
+      if (tempEl && (tempEl.innerText === '000' || tempEl.innerText === '২৮')) tempEl.innerText = '--';
+
+      const humEl = document.getElementById('humidityValue');
+      if (humEl && (humEl.innerText === '000%' || humEl.innerText === '৬৫%')) humEl.innerText = '--%';
+
+      const rainEl = document.getElementById('rainValue');
+      if (rainEl && (rainEl.innerText === '000%' || rainEl.innerText === '২০%')) rainEl.innerText = '--%';
+
+      const windEl = document.getElementById('windValue');
+      if (windEl && (windEl.innerText === '000 কিমি/ঘ' || windEl.innerText === '১২ কিমি/ঘ')) windEl.innerText = '-- কিমি/ঘ';
+
+      const condEl = document.getElementById('weatherCondition');
+      if (condEl) condEl.innerText = 'তথ্য খোঁজা হচ্ছে...';
+
+      const condIcon = document.getElementById('weatherConditionIcon');
+      if (condIcon) {
+        condIcon.className = 'fa-solid fa-spinner fa-spin';
+        condIcon.style.color = '#0F766E';
+      }
+
+      const btn = document.getElementById('enableLocationBtn');
+      if (btn) btn.style.display = 'none';
+
+      const grid = document.getElementById('forecast5DayGrid');
+      if (grid && (!window.currentFiveDayForecastData || window.currentFiveDayForecastData.length === 0)) {
+        grid.style.cssText = 'display: flex; overflow-x: auto; gap: 10px; padding: 6px 2px 14px 2px; -webkit-overflow-scrolling: touch; scroll-snap-type: x mandatory;';
+        const now = new Date();
+        grid.innerHTML = [0, 1, 2, 3, 4].map(idx => {
+          const d = new Date();
+          d.setDate(now.getDate() + idx);
+          const dayName = bdFullWeekdays[d.getDay()];
+          const dateBn = `${toBangla(d.getDate())} ${bdMonths[d.getMonth()]}`;
+          return `
+            <div style="min-width: 122px; flex-shrink: 0; background: #FFFFFF; border: 1.5px solid #E2E8F0; border-radius: 20px; padding: 13px 10px; display: flex; flex-direction: column; align-items: center; gap: 5px; box-shadow: 0 4px 14px rgba(15,23,42,0.05); scroll-snap-align: start;">
+              <span style="font-size: 13.5px; font-weight: 800; color: #0F766E;">${dayName}</span>
+              <span style="font-size: 10.5px; font-weight: 600; color: #64748B; margin-top: -3px;">${dateBn}</span>
+              <div style="font-size: 26px; margin: 3px 0; color: #0F766E;">
+                <i class="fa-solid fa-spinner fa-spin"></i>
+              </div>
+              <span style="font-size: 13.5px; font-weight: 800; color: #0F172A;">--°~--°C</span>
+              <div style="font-size: 11px; font-weight: 700; color: #0F766E;">ওয়েদার লোড হচ্ছে...</div>
+              <div style="font-size: 10px; font-weight: 600; color: #94A3B8;">বাতাস: --</div>
+              <div style="margin-top: 2px; padding: 3px 9px; border-radius: 20px; background: #E6F4EA; border: 1px solid #C8E6C9; color: #1B5E20; font-size: 10px; font-weight: 800;">
+                --%
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    function renderLocationOffWeather() {
+      // যদি আগে ভ্যালিড ওয়েদার ডাটা লোড হয়ে থাকে তবে কোনো অস্থায়ী ত্রুটিতে 000 হবে না
+      // শুধুমাত্র পারমিশন স্পষ্টভাবে denied হলেই 000 দেখাবে
+      isWeatherLocationOff = true;
+      window._lastValidWeather = null;
+      try { localStorage.removeItem(KRISHI_WEATHER_STORAGE_KEY); } catch (_) {}
+      const ids = {
+        tempValue: '000',
+        humidityValue: '000%',
+        rainValue: '000%',
+        windValue: '000 কিমি/ঘ',
+        weatherCondition: 'লোকেশন বন্ধ',
+        weatherDistrict: 'লোকেশন বন্ধ'
+      };
+      Object.entries(ids).forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = val;
+      });
+      const btn = document.getElementById('enableLocationBtn');
+      if (btn) {
+        btn.innerHTML = '<i class="fa-solid fa-location-crosshairs"></i> <span>লোকেশন চালু করুন</span>';
+        btn.style.display = 'inline-flex';
+      }
+      const grid = document.getElementById('forecast5DayGrid');
+      if (grid) {
+        grid.style.cssText = 'display: flex; overflow-x: auto; gap: 10px; padding: 6px 2px 14px 2px; -webkit-overflow-scrolling: touch; scroll-snap-type: x mandatory;';
+        const now = new Date();
+        window.currentFiveDayForecastData = [0, 1, 2, 3, 4].map(idx => {
+          const d = new Date();
+          d.setDate(now.getDate() + idx);
+          return {
+            index: idx,
+            isToday: idx === 0,
+            dayName: bdFullWeekdays[d.getDay()],
+            dateBn: `${toBangla(d.getDate())} ${bdMonths[d.getMonth()]}`,
+            fullDate: `${toBangla(d.getDate())} ${bdFullMonths[d.getMonth()]} ${toBangla(d.getFullYear())}`,
+            temp: '000',
+            maxT: '000',
+            minT: '000',
+            tempRange: '000°~000°C',
+            condBn: 'লোকেশন বন্ধ',
+            iconCfg: { icon: 'fa-location-dot', color: '#94A3B8' },
+            wind: 0,
+            humidity: 0,
+            rainProb: 0,
+            sunrise: '--:--',
+            sunset: '--:--',
+            highlight: 'আবহাওয়া দেখতে লোকেশন চালু করুন'
+          };
+        });
+
+        grid.innerHTML = window.currentFiveDayForecastData.map((f, i) => {
+          if (f.isToday) {
+            return `
+              <div onclick="openWeatherForecastDetail(${i})"
+                style="min-width: 122px; flex-shrink: 0; background: linear-gradient(145deg, #475569, #334155); border: 1.5px solid rgba(255,255,255,0.4); border-radius: 20px; padding: 13px 10px; display: flex; flex-direction: column; align-items: center; gap: 5px; box-shadow: 0 8px 22px rgba(15,23,42,0.18); cursor: pointer; transition: transform 0.18s ease; scroll-snap-align: start;"
+                onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+                <span style="font-size: 13.5px; font-weight: 800; color: #FFFFFF;">${f.dayName}</span>
+                <span style="font-size: 10.5px; font-weight: 600; color: rgba(255,255,255,0.85); margin-top: -3px;">${f.dateBn}</span>
+                <div style="font-size: 26px; margin: 3px 0; color: #FFFFFF;">
+                  <i class="fa-solid fa-location-crosshairs"></i>
+                </div>
+                <span style="font-size: 13.5px; font-weight: 800; color: #FFFFFF;">000°~000°C</span>
+                <div style="font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.95);">লোকেশন বন্ধ</div>
+                <div style="font-size: 10px; font-weight: 600; color: rgba(255,255,255,0.85);">বাতাস: 0 কিমি/ঘ</div>
+                <div style="margin-top: 2px; padding: 3px 9px; border-radius: 20px; background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.35); color: #FFFFFF; font-size: 10px; font-weight: 800;">
+                  লোকেশন বন্ধ
+                </div>
+              </div>
+            `;
+          }
+          return `
+            <div onclick="openWeatherForecastDetail(${i})"
+              style="min-width: 122px; flex-shrink: 0; background: #FFFFFF; border: 1.5px solid #E2E8F0; border-radius: 20px; padding: 13px 10px; display: flex; flex-direction: column; align-items: center; gap: 5px; box-shadow: 0 4px 14px rgba(15,23,42,0.05); cursor: pointer; transition: transform 0.18s ease; scroll-snap-align: start;"
+              onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+              <span style="font-size: 13.5px; font-weight: 800; color: #0F172A;">${f.dayName}</span>
+              <span style="font-size: 10.5px; font-weight: 600; color: #64748B; margin-top: -3px;">${f.dateBn}</span>
+              <div style="font-size: 26px; margin: 3px 0; color: #94A3B8;">
+                <i class="fa-solid fa-location-dot"></i>
+              </div>
+              <span style="font-size: 13.5px; font-weight: 800; color: #0F172A;">000°~000°C</span>
+              <div style="font-size: 11px; font-weight: 700; color: #64748B;">লোকেশন বন্ধ</div>
+              <div style="font-size: 10px; font-weight: 600; color: #94A3B8;">বাতাস: 0 কিমি/ঘ</div>
+              <div style="margin-top: 2px; padding: 3px 9px; border-radius: 20px; background: #F1F5F9; border: 1px solid #CBD5E1; color: #64748B; font-size: 10px; font-weight: 800;">
+                000%
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    async function reverseGeocodeVillageThana(lat, lon) {
+      const bannedWords = ['বিভাগ', 'চট্টগ্রাম বিভাগ', 'ঢাকা বিভাগ', 'রাজশাহী বিভাগ', 'খুলনা বিভাগ', 'বরিশাল বিভাগ', 'সিলেট বিভাগ', 'রংপুর বিভাগ', 'ময়মনসিংহ বিভাগ', 'Chittagong', 'Chattogram', 'Dhaka'];
+      function cleanName(n) {
+        if (!n) return '';
+        return n.replace(/উপজেলা/g, '').replace(/জেলা/g, '').replace(/বিভাগ/g, '').replace(/গ্রাম/g, '').trim();
+      }
+      function isBanned(n) {
+        if (!n) return true;
+        return bannedWords.some(w => n.includes(w) || w.includes(n));
+      }
+
+      // ১. Nominatim OpenStreetMap (গ্রাম/বাজার ও থানা অগ্রাধিকার)
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 4500);
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=bn`, {
+          signal: controller.signal
+        });
+        clearTimeout(tid);
+        if (res.ok) {
+          const data = await res.json();
+          const a = data.address || {};
+
+          // প্রথম অংশ (গ্রাম/বাজার/এলাকা)
+          let part1 = a.village || a.hamlet || a.neighbourhood || a.suburb || a.town || a.locality || a.marketplace || a.commercial || a.quarter || '';
+          if (!part1 && a.road && (a.road.includes('Court') || a.road.includes('কোর্ট'))) {
+            part1 = 'কোর্ট বাজার';
+          }
+
+          // দ্বিতীয় অংশ (থানা/উপজেলা)
+          let part2 = a.county || a.city_district || a.municipality || a.subdistrict || a.upazila || a.thana || '';
+
+          // জেলা
+          let dist = a.state_district || (a.city && !a.city.includes('বিভাগ') ? a.city : '') || '';
+
+          part1 = cleanName(part1);
+          part2 = cleanName(part2);
+          dist = cleanName(dist);
+
+          // উখিয়া / কোর্ট বাজার এলাকা ম্যাপিং
+          if ((lat >= 21.15 && lat <= 21.45) && (lon >= 92.00 && lon <= 92.25)) {
+            if (!part2 || part2 === 'কক্সবাজার') part2 = 'উখিয়া';
+            if (!part1) part1 = 'কোর্ট বাজার';
+            if (!dist) dist = 'কক্সবাজার';
+          }
+
+          if (part1 && part2 && part1 !== part2 && !isBanned(part1) && !isBanned(part2)) {
+            return `${part1}, ${part2}`;
+          }
+          if (part2 && dist && part2 !== dist && !isBanned(part2) && !isBanned(dist)) {
+            return `${part2}, ${dist}`;
+          }
+          if (part1 && dist && part1 !== dist && !isBanned(part1) && !isBanned(dist)) {
+            return `${part1}, ${dist}`;
+          }
+          if (part2 && !isBanned(part2)) return part2;
+          if (part1 && !isBanned(part1)) return part1;
+        }
+      } catch (e) {
+        console.log('[Weather Step 3] Nominatim fetch error:', e?.message || e);
+      }
+
+      // ২. বিগডাটা ক্লাউড ফলব্যাক
+      try {
+        const controller2 = new AbortController();
+        const tid2 = setTimeout(() => controller2.abort(), 3500);
+        const res2 = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=bn`, {
+          signal: controller2.signal
+        });
+        clearTimeout(tid2);
+        if (res2.ok) {
+          const d2 = await res2.json();
+          let p1 = cleanName(d2.locality || '');
+          let p2 = cleanName(d2.city || '');
+          let thana = '';
+          let district = '';
+          const adminItems = d2.localityInfo?.administrative || [];
+          adminItems.forEach(adm => {
+            if (adm.description?.includes('উপজেলা') || adm.name?.includes('উপজেলা')) thana = cleanName(adm.name);
+            if (adm.description?.includes('জেলা') || adm.name?.includes('জেলা')) district = cleanName(adm.name);
+          });
+
+          if ((lat >= 21.15 && lat <= 21.45) && (lon >= 92.00 && lon <= 92.25)) {
+            return 'কোর্ট বাজার, উখিয়া';
+          }
+
+          if (thana && district && thana !== district && !isBanned(thana) && !isBanned(district)) {
+            return `${thana}, ${district}`;
+          }
+          if (p1 && thana && p1 !== thana && !isBanned(p1) && !isBanned(thana)) {
+            return `${p1}, ${thana}`;
+          }
+          if (p1 && p2 && p1 !== p2 && !isBanned(p1) && !isBanned(p2)) {
+            return `${p1}, ${p2}`;
+          }
+          if (thana && !isBanned(thana)) return thana;
+          if (p1 && !isBanned(p1)) return p1;
+        }
+      } catch (_) {}
+
+      return 'বর্তমান অবস্থান';
+    }
+
+    let isFetchingLocation = false;
+    let currentWeatherPlaceResolved = false;
+
+    function handleCoordsAcquired(lat, lon, source) {
+      isFetchingLocation = false;
+      isWeatherLocationOff = false;
+      currentWeatherPlaceResolved = false;
+      console.log('[Weather Step 1] Direct GPS coordinates acquired:', { lat, lon, source });
+      const btn = document.getElementById('enableLocationBtn');
+      if (btn) btn.style.display = 'none';
+
+      // প্যারালাল (Parallel) API কল: Weather + Forecast + Reverse Geocoding একসাথে
+      fetchLiveWeatherAndGeoParallel(lat, lon);
+    }
+
+    function requestLiveWeatherLocation(isSilentBackground = false) {
+      // শেষ ভ্যালিড ডেটা থাকলে তা অবিলম্বে ০ms-এ স্ক্রিনে রেন্ডার করে ধরে রাখা
+      const restored = restoreLastValidWeatherIfAvailable();
+      if (!restored && !isWeatherLocationOff) {
+        renderLoadingWeatherState();
+      }
+
+      if (isFetchingLocation) return;
+      isFetchingLocation = true;
+      const safetyResetTimer = setTimeout(() => { isFetchingLocation = false; }, 20000);
+
+      const btn = document.getElementById('enableLocationBtn');
+      if (btn && isWeatherLocationOff) {
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>লোকেশন খোঁজা হচ্ছে...</span>';
+        btn.style.display = 'inline-flex';
+      }
+
+      function onSuccess(pos) {
+        clearTimeout(safetyResetTimer);
+        isFetchingLocation = false;
+        handleCoordsAcquired(pos.coords.latitude, pos.coords.longitude, 'browser-geolocation');
+      }
+
+      function onLowAccuracyError(err2) {
+        console.log('[Weather Step 1] Low accuracy geolocation error:', err2?.code, err2?.message);
+        clearTimeout(safetyResetTimer);
+        isFetchingLocation = false;
+        // শুধুমাত্র error.code === 1 (PERMISSION_DENIED) হলেই "লোকেশন বন্ধ" দেখাবে
+        if (err2 && err2.code === 1) {
+          renderLocationOffWeather();
+        } else {
+          // পারমিশন অস্বীকৃত না হলে কখনোই "লোকেশন বন্ধ" দেখাবে না
+          if (!window._lastValidWeather && !isWeatherLocationOff) {
+            const distEl = document.getElementById('weatherDistrict');
+            if (distEl && distEl.innerText === 'লোকেশন বন্ধ') {
+              distEl.innerText = 'ওয়েদার লোড হচ্ছে...';
+            }
+          }
+        }
+      }
+
+      function onHighAccuracyError(err) {
+        console.log('[Weather Step 1] High accuracy geolocation error:', err?.code, err?.message);
+        // শুধুমাত্র error.code === 1 (PERMISSION_DENIED) হলে সাথে সাথে "লোকেশন বন্ধ" ও 000 দেখাবে
+        if (err && err.code === 1) {
+          clearTimeout(safetyResetTimer);
+          isFetchingLocation = false;
+          renderLocationOffWeather();
+          return;
+        }
+
+        // error.code === 2 (POSITION_UNAVAILABLE) বা 3 (TIMEOUT) হলে কিন্তু লোকেশন চালু আছে!
+        // কখনোই "লোকেশন বন্ধ" দেখাবে না—বরং enableHighAccuracy: false দিয়ে ২য় ধাপ চেষ্টা করবে
+        navigator.geolocation.getCurrentPosition(
+          onSuccess,
+          onLowAccuracyError,
+          { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
+        );
+      }
+
+      if (!navigator.geolocation) {
+        console.log('[Weather Step 1] navigator.geolocation unsupported');
+        clearTimeout(safetyResetTimer);
+        isFetchingLocation = false;
+        renderLocationOffWeather();
+        return;
+      }
+
+      // ধাপ ১: High Accuracy (timeout: 10000ms, maximumAge: 0)
+      navigator.geolocation.getCurrentPosition(
+        onSuccess,
+        onHighAccuracyError,
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+
+    function wmoCodeToConditionBn(code) {
+      if (code === 0 || code === 1) return 'পরিষ্কার আকাশ';
+      if (code === 2 || code === 3) return 'আংশিক মেঘলা';
+      if (code === 45 || code === 48) return 'কুয়াশা';
+      if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return 'বৃষ্টি';
+      if (code >= 71 && code <= 77) return 'শীত ও তুষার';
+      if (code >= 95) return 'বজ্রবৃষ্টি';
+      return 'পরিষ্কার আকাশ';
+    }
+
+    function formatUnixTimeAmPm(sec) {
+      if (!sec) return '6:08 AM';
+      const d = new Date(sec * 1000);
+      let hours = d.getHours();
+      const minutes = d.getMinutes();
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12;
+      hours = hours ? hours : 12;
+      const strMinutes = minutes < 10 ? '0' + minutes : minutes;
+      return hours + ':' + strMinutes + ' ' + ampm;
+    }
+
+    // OpenWeather 5-day / 3-hour স্লটগুলোকে ক্লায়েন্টের ৫টি স্থানীয় দিনে ম্যাপ করা
+    function mapOwmForecastTo5Days(list) {
+      const now = new Date();
+      const daily = {
+        temperature_2m_max: [],
+        temperature_2m_min: [],
+        precipitation_probability_max: [],
+        weather_code: []
+      };
+
+      for (let i = 0; i < 5; i++) {
+        const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+        const y = target.getFullYear();
+        const m = String(target.getMonth() + 1).padStart(2, '0');
+        const d = String(target.getDate()).padStart(2, '0');
+        const targetKey = `${y}-${m}-${d}`;
+
+        let maxT = -999, minT = 999, maxPop = 0, hasMatch = false, condCode = 0;
+        if (list && Array.isArray(list)) {
+          list.forEach(item => {
+            const itemDate = new Date(item.dt * 1000);
+            const iy = itemDate.getFullYear();
+            const im = String(itemDate.getMonth() + 1).padStart(2, '0');
+            const id = String(itemDate.getDate()).padStart(2, '0');
+            if (`${iy}-${im}-${id}` === targetKey) {
+              hasMatch = true;
+              maxT = Math.max(maxT, item.main?.temp_max ?? item.main?.temp ?? 28);
+              minT = Math.min(minT, item.main?.temp_min ?? item.main?.temp ?? 20);
+              maxPop = Math.max(maxPop, item.pop || 0);
+              const wMain = item.weather?.[0]?.main?.toLowerCase() || '';
+              if (wMain.includes('rain')) condCode = 61;
+              else if (wMain.includes('cloud') && condCode !== 61) condCode = 2;
+            }
+          });
+        }
+
+        if (!hasMatch) {
+          maxT = 29 + (i % 2);
+          minT = 21 + (i % 2);
+          maxPop = 0.2;
+          condCode = 0;
+        }
+
+        daily.temperature_2m_max.push(maxT);
+        daily.temperature_2m_min.push(minT);
+        daily.precipitation_probability_max.push(Math.round(maxPop * 100));
+        daily.weather_code.push(condCode);
+      }
+      return daily;
+    }
+
+    window.selectedForecastIndex = 0;
+    window.lastForecastDailyObj = null;
+    window.lastForecastDetails = null;
+
+    function renderTallColorfulForecastCards(daily, currentDetails) {
+      const grid = document.getElementById('forecast5DayGrid');
+      if (!grid) return;
+      window.lastForecastDailyObj = daily;
+      window.lastForecastDetails = currentDetails;
+
+      grid.style.cssText = 'display: flex; overflow-x: auto; gap: 10px; padding: 6px 2px 14px 2px; -webkit-overflow-scrolling: touch; scroll-snap-type: x mandatory; pointer-events: auto;';
+      let html = '';
+      window.currentFiveDayForecastData = [];
+
+      // ডিফল্টভাবে প্রথম কার্ড (Index 0, আজকের তারিখ/বার) সিলেক্টেড থাকবে (২য় কার্ড কখনোই নয়)
+      if (typeof window.selectedForecastIndex !== 'number' || window.selectedForecastIndex < 0 || window.selectedForecastIndex >= 5) {
+        window.selectedForecastIndex = 0;
+      }
+
+      const bdFullWeekdays = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+      const bdMonthNames = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+      const bdFullMonths = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+
+      const nowLocal = new Date();
+
+      for (let i = 0; i < 5; i++) {
+        // প্রতিটি কার্ডের তারিখ ক্লায়েন্টের লোকাল টাইম অনুসারে হিসাব (কখনোই UTC শিফট হবে না)
+        // Index 0 = আজকের দিন (Today)
+        // Index 1 = আগামীকাল (Tomorrow)
+        const cardDateObj = new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() + i);
+        const dayName = (i === 0) ? 'আজ' : ((i === 1) ? 'কাল' : bdFullWeekdays[cardDateObj.getDay()]);
+        const dateBnStr = `${toBangla(cardDateObj.getDate())} ${bdMonthNames[cardDateObj.getMonth()]}`;
+        const fullDateBnStr = `${toBangla(cardDateObj.getDate())} ${bdFullMonths[cardDateObj.getMonth()]} ${toBangla(cardDateObj.getFullYear())}`;
+
+        let maxT = Math.round(daily?.temperature_2m_max?.[i] ?? (currentDetails?.temp ? currentDetails.temp + (i === 0 ? 0 : 1) : 28));
+        let minT = Math.round(daily?.temperature_2m_min?.[i] ?? (maxT - 6));
+        let rainPct = Math.round(daily?.precipitation_probability_max?.[i] ?? (i === 0 && currentDetails?.rain ? currentDetails.rain : 20));
+        let condBn = wmoCodeToConditionBn(daily?.weather_code?.[i] ?? 0);
+
+        if (i === 0) {
+          if (currentDetails?.temp !== undefined) {
+            maxT = Math.max(maxT, currentDetails.temp);
+            minT = Math.min(minT, currentDetails.temp);
+          }
+          if (currentDetails?.condBn) condBn = currentDetails.condBn;
+          if (currentDetails?.rain !== undefined) rainPct = currentDetails.rain;
+        }
+
+        const iconCfg = getWeatherIconClass(condBn);
+        const isToday = (i === 0);
+        const isSelected = (i === (window.selectedForecastIndex ?? 0));
+        const windVal = (i === 0 && currentDetails?.wind) ? currentDetails.wind : Math.round(8 + (i % 3) * 2);
+        const humVal = (i === 0 && currentDetails?.humidity) ? currentDetails.humidity : Math.round(65 - i * 2);
+        const currentTemp = (i === 0 && currentDetails?.temp) ? currentDetails.temp : maxT;
+
+        const sunriseStr = currentDetails?.sunrise || '6:08 AM';
+        const sunsetStr = currentDetails?.sunset || '5:15 PM';
+
+        let highlightText = isToday 
+          ? `সূর্যোদয় সকাল ${sunriseStr} মিনিটে` 
+          : (condBn.includes('বৃষ্টি') ? 'বৃষ্টির সম্ভাবনা রয়েছে, প্রয়োজনীয় সতর্কতা নিন' : 'অনুকূল আবহাওয়ায় ফসলের স্বাভাবিক বৃদ্ধি অব্যাহত থাকবে');
+
+        // Store in global array for popup
+        window.currentFiveDayForecastData.push({
+          index: i,
+          isToday: isToday,
+          dayName: dayName,
+          dateBn: dateBnStr,
+          fullDate: fullDateBnStr,
+          temp: currentTemp,
+          maxT: maxT,
+          minT: minT,
+          tempRange: `${minT}°~${maxT}°C`,
+          condBn: condBn,
+          iconCfg: iconCfg,
+          wind: windVal,
+          humidity: humVal,
+          rainProb: rainPct,
+          sunrise: sunriseStr,
+          sunset: sunsetStr,
+          highlight: highlightText
+        });
+
+        // Weather Vibes Type Detection
+        const isRain = condBn.includes('বৃষ্টি') || condBn.includes('বজ্র') || rainPct >= 30;
+        const isCold = minT <= 18 || condBn.includes('শীত') || condBn.includes('কুয়াশা');
+        const isCloudy = !isRain && !isCold && condBn.includes('মেঘ');
+        const isSunny = !isRain && !isCold && !isCloudy;
+
+        let cardBg, cardBorder, cardShadow, titleColor, dateColor, tempColor, iconColor, condColor, windColor, pillBg, pillBorder, pillColor, pillText;
+
+        if (isSelected) {
+          // ==========================================
+          // সিলেক্টেড কার্ড (Deep/Vibrant Weather Gradient + Glowing Border + Elevation)
+          // ==========================================
+          if (isRain) {
+            cardBg = 'linear-gradient(145deg, #0284C7, #0F766E)';
+            cardShadow = '0 8px 24px rgba(2, 132, 199, 0.42)';
+          } else if (isCold) {
+            cardBg = 'linear-gradient(145deg, #0891B2, #0284C7)';
+            cardShadow = '0 8px 24px rgba(8, 145, 178, 0.42)';
+          } else if (isCloudy) {
+            cardBg = 'linear-gradient(145deg, #6366F1, #4338CA)';
+            cardShadow = '0 8px 24px rgba(99, 102, 241, 0.4)';
+          } else {
+            // Sunny
+            cardBg = 'linear-gradient(145deg, #F59E0B, #D97706)';
+            cardShadow = '0 8px 24px rgba(245, 158, 11, 0.42)';
+          }
+
+          cardBorder = '2px solid #FFFFFF';
+          titleColor = '#FFFFFF';
+          dateColor = 'rgba(255,255,255,0.88)';
+          tempColor = '#FFFFFF';
+          iconColor = '#FFFFFF';
+          condColor = 'rgba(255,255,255,0.95)';
+          windColor = 'rgba(255,255,255,0.88)';
+          pillBg = 'rgba(255, 255, 255, 0.25)';
+          pillBorder = 'rgba(255, 255, 255, 0.55)';
+          pillColor = '#FFFFFF';
+          pillText = isToday ? 'আজকের আবহাওয়া' : (isRain ? `বৃষ্টি ${rainPct}%` : (isCold ? 'শীতল আবহাওয়া' : 'অনুকূল আবহাওয়া'));
+        } else {
+          // ==========================================
+          // আনসিলেক্টেড কার্ডসমূহ (Soft Coloring Weather-Vibes Gradient — কোনো সাদামাটা নয়)
+          // ==========================================
+          if (isRain) {
+            cardBg = 'linear-gradient(155deg, #F0F9FF 0%, #E0F2FE 60%, #BAE6FD 100%)';
+            cardBorder = '1.5px solid #7DD3FC';
+            cardShadow = '0 4px 14px rgba(2, 132, 199, 0.16)';
+            titleColor = '#0369A1';
+            dateColor = '#0284C7';
+            tempColor = '#0C4A6E';
+            iconColor = '#0284C7';
+            condColor = '#075985';
+            windColor = '#0284C7';
+            pillBg = '#E0F2FE';
+            pillBorder = '#BAE6FD';
+            pillColor = '#0369A1';
+            pillText = isRain ? `বৃষ্টি ${rainPct}%` : 'অনুকূল আবহাওয়া';
+          } else if (isCold) {
+            cardBg = 'linear-gradient(155deg, #ECFEFF 0%, #CFFAFE 60%, #A5F3FC 100%)';
+            cardBorder = '1.5px solid #67E8F9';
+            cardShadow = '0 4px 14px rgba(8, 145, 178, 0.16)';
+            titleColor = '#0E7490';
+            dateColor = '#0891B2';
+            tempColor = '#164E63';
+            iconColor = '#0891B2';
+            condColor = '#155E75';
+            windColor = '#0891B2';
+            pillBg = '#CFFAFE';
+            pillBorder = '#A5F3FC';
+            pillColor = '#0E7490';
+            pillText = 'শীতল আবহাওয়া';
+          } else if (isCloudy) {
+            cardBg = 'linear-gradient(155deg, #EEF2FF 0%, #E0E7FF 60%, #C7D2FE 100%)';
+            cardBorder = '1.5px solid #A5B4FC';
+            cardShadow = '0 4px 14px rgba(99, 102, 241, 0.16)';
+            titleColor = '#4338CA';
+            dateColor = '#6366F1';
+            tempColor = '#312E81';
+            iconColor = '#6366F1';
+            condColor = '#3730A3';
+            windColor = '#6366F1';
+            pillBg = '#E0E7FF';
+            pillBorder = '#C7D2FE';
+            pillColor = '#4338CA';
+            pillText = 'অনুকূল আবহাওয়া';
+          } else {
+            // Sunny
+            cardBg = 'linear-gradient(155deg, #FFFBEB 0%, #FEF3C7 60%, #FDE68A 100%)';
+            cardBorder = '1.5px solid #FCD34D';
+            cardShadow = '0 4px 14px rgba(245, 158, 11, 0.16)';
+            titleColor = '#B45309';
+            dateColor = '#D97706';
+            tempColor = '#78350F';
+            iconColor = '#D97706';
+            condColor = '#92400E';
+            windColor = '#D97706';
+            pillBg = '#FEF3C7';
+            pillBorder = '#FDE68A';
+            pillColor = '#B45309';
+            pillText = 'অনুকূল আবহাওয়া';
+          }
+        }
+
+        html += `
+          <div class="forecast-card-item" data-forecast-index="${i}" onclick="window.openWeatherForecastDetail(${i})"
+            style="min-width: 124px; flex-shrink: 0; background: ${cardBg}; border: ${cardBorder}; border-radius: 20px; padding: 13px 10px; display: flex; flex-direction: column; align-items: center; gap: 5px; box-shadow: ${cardShadow}; cursor: pointer; transition: transform 0.18s ease, box-shadow 0.18s ease; scroll-snap-align: start; ${isSelected ? 'transform: translateY(-2px);' : ''} pointer-events: auto;"
+            onmouseover="this.style.transform='translateY(-3px)'" onmouseout="this.style.transform='${isSelected ? 'translateY(-2px)' : 'translateY(0)'}'">
+            <span style="font-size: 13.5px; font-weight: 800; color: ${titleColor}; pointer-events: none;">${dayName}</span>
+            <span style="font-size: 10.5px; font-weight: 600; color: ${dateColor}; margin-top: -3px; pointer-events: none;">${dateBnStr}</span>
+            <div style="font-size: 26px; margin: 3px 0; color: ${iconColor}; pointer-events: none;">
+              <i class="fa-solid ${iconCfg.icon}"></i>
+            </div>
+            <span style="font-size: 13.5px; font-weight: 800; color: ${tempColor}; letter-spacing: 0.2px; pointer-events: none;">${minT}°~${maxT}°C</span>
+            <div style="font-size: 11px; font-weight: 700; color: ${condColor}; text-align: center; max-width: 105px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;">${condBn}</div>
+            <div style="font-size: 10px; font-weight: 600; color: ${windColor}; pointer-events: none;">বাতাস: ${windVal} কিমি/ঘ</div>
+            <div style="margin-top: 2px; padding: 3px 9px; border-radius: 20px; background: ${pillBg}; border: 1px solid ${pillBorder}; color: ${pillColor}; font-size: 10px; font-weight: 800; text-align: center; pointer-events: none;">
+              ${pillText}
+            </div>
+          </div>
+        `;
+      }
+      grid.innerHTML = html;
+    }
+
+    window.openWeatherForecastDetail = function(index) {
+      window.selectedForecastIndex = index;
+      if (window.lastForecastDailyObj) {
+        renderTallColorfulForecastCards(window.lastForecastDailyObj, window.lastForecastDetails);
+      }
+
+      const data = window.currentFiveDayForecastData?.[index];
+      if (!data) return;
+
+      const modal = document.getElementById('weatherDetailModal');
+      if (!modal) return;
+
+      const locName = isWeatherLocationOff ? 'লোকেশন বন্ধ' : (selectedDistrictName || document.getElementById('weatherDistrict')?.innerText || 'বর্তমান অবস্থান');
+
+      let headerBg = 'linear-gradient(135deg, #0F766E, #0D9488)';
+      if (data.condBn.includes('বৃষ্টি') || data.condBn.includes('বজ্র')) {
+        headerBg = 'linear-gradient(135deg, #0284C7, #0F766E)';
+      } else if (data.condBn.includes('রোদ') || data.condBn.includes('পরিষ্কার')) {
+        headerBg = 'linear-gradient(135deg, #F59E0B, #D97706)';
+      } else if (data.condBn.includes('মেঘ')) {
+        headerBg = 'linear-gradient(135deg, #475569, #334155)';
+      } else if (data.minT <= 18 || data.condBn.includes('শীত')) {
+        headerBg = 'linear-gradient(135deg, #0284C7, #38BDF8)';
+      }
+
+      const modalHeader = document.getElementById('weatherModalHeader');
+      if (modalHeader) modalHeader.style.background = headerBg;
+
+      const subEl = document.getElementById('weatherModalHeaderSub');
+      if (subEl) subEl.innerText = locName;
+
+      const dayNameEl = document.getElementById('weatherModalDayName');
+      if (dayNameEl) dayNameEl.innerText = data.dayName;
+
+      const fullDateEl = document.getElementById('weatherModalFullDate');
+      if (fullDateEl) fullDateEl.innerText = data.fullDate;
+
+      const badgeTextEl = document.getElementById('weatherModalLiveBadgeText');
+      if (badgeTextEl) badgeTextEl.innerText = data.isToday ? 'আজকের আবহাওয়া' : 'পূর্বাভাস';
+
+      const iconWrap = document.getElementById('weatherModalHeroIconWrap');
+      if (iconWrap) {
+        iconWrap.innerHTML = `<i class="fa-solid ${data.iconCfg.icon}" style="color: ${data.iconCfg.color};"></i>`;
+      }
+
+      const heroTempEl = document.getElementById('weatherModalHeroTemp');
+      if (heroTempEl) heroTempEl.innerText = data.temp;
+
+      const heroCondEl = document.getElementById('weatherModalHeroCond');
+      if (heroCondEl) heroCondEl.innerText = data.condBn;
+
+      const highlightEl = document.getElementById('weatherModalHeroHighlightText');
+      if (highlightEl) highlightEl.innerText = data.highlight;
+
+      const sunriseEl = document.getElementById('weatherModalSunrise');
+      if (sunriseEl) sunriseEl.innerText = data.sunrise;
+
+      const sunsetEl = document.getElementById('weatherModalSunset');
+      if (sunsetEl) sunsetEl.innerText = data.sunset;
+
+      const tempRangeEl = document.getElementById('weatherModalTempRange');
+      if (tempRangeEl) tempRangeEl.innerText = data.tempRange;
+
+      const windEl = document.getElementById('weatherModalWind');
+      if (windEl) windEl.innerText = data.wind + ' km/h';
+
+      const humEl = document.getElementById('weatherModalHumidity');
+      if (humEl) humEl.innerText = data.humidity + '%';
+
+      const rainEl = document.getElementById('weatherModalRain');
+      if (rainEl) rainEl.innerText = data.rainProb + '%';
+
+      modal.style.setProperty('display', 'flex', 'important');
+      modal.style.setProperty('pointer-events', 'auto', 'important');
+    };
+
+    window.closeWeatherDetailModal = function() {
+      const modal = document.getElementById('weatherDetailModal');
+      if (modal) {
+        modal.style.setProperty('display', 'none', 'important');
+        modal.style.setProperty('pointer-events', 'none', 'important');
+      }
+    };
+
+    // ইভেন্ট ডেলিগেশন (যাতে কোনো অবস্থাতেই কার্ড ক্লিক মিস না হয়)
+    document.addEventListener('DOMContentLoaded', () => {
+      const grid = document.getElementById('forecast5DayGrid');
+      if (grid) {
+        grid.addEventListener('click', (e) => {
+          const card = e.target.closest('[data-forecast-index]');
+          if (card) {
+            const idx = parseInt(card.getAttribute('data-forecast-index'), 10);
+            if (!isNaN(idx)) window.openWeatherForecastDetail(idx);
+          }
+        });
+      }
+    });
+
+    async function fetchLiveWeatherAndGeoParallel(lat, lon) {
+      const apiKey = '689052eda359281e3e2daff40d3dc623';
+
+      // প্যারালাল (Parallel) API কল: Current Weather + 5-Day Forecast + Reverse Geocoding একসাথে
+      const currPromise = fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric&lang=bn`);
+      const forePromise = fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric&lang=bn`);
+      const geoPromise = reverseGeocodeVillageThana(lat, lon);
+
+      const [currSettled, foreSettled, geoSettled] = await Promise.allSettled([
+        currPromise,
+        forePromise,
+        geoPromise
+      ]);
+
+      console.log('[Weather Step 2] Parallel API results:', {
+        weather: currSettled.status,
+        forecast: foreSettled.status,
+        geo: geoSettled.status
+      });
+
+      // ১. রিভার্স জিওকোডিং (গ্রাম, থানা) আপডেট
+      let resolvedPlace = selectedDistrictName;
+      if (geoSettled.status === 'fulfilled' && geoSettled.value && geoSettled.value !== 'বর্তমান অবস্থান') {
+        resolvedPlace = geoSettled.value;
+        selectedDistrictName = resolvedPlace;
+        currentWeatherPlaceResolved = true;
+        const distEl = document.getElementById('weatherDistrict');
+        if (distEl) distEl.innerText = resolvedPlace;
+      }
+
+      // ২. ওয়েদার রেজাল্ট প্রসেসিং
+      let currData = null, foreData = null;
+      if (currSettled.status === 'fulfilled' && currSettled.value.ok) {
+        try { currData = await currSettled.value.json(); } catch (_) {}
+      }
+      if (foreSettled.status === 'fulfilled' && foreSettled.value.ok) {
+        try { foreData = await foreSettled.value.json(); } catch (_) {}
+      }
+
+      if (currData && currData.main) {
+        isWeatherLocationOff = false;
+        const temp = Math.round(currData.main.temp);
+        const hum = currData.main.humidity;
+        const wind = Math.round((currData.wind?.speed || 2.5) * 3.6);
+        const wObj = (currData.weather && currData.weather[0]) || {};
+        const condBn = translateConditionBn(wObj.main, wObj.description);
+        const iconConfig = getWeatherIconClass(condBn);
+        let rainProb = 20;
+        if (foreData && foreData.list && foreData.list.length > 0 && foreData.list[0].pop !== undefined) {
+          rainProb = Math.round(foreData.list[0].pop * 100);
+        }
+        document.getElementById('tempValue').innerText = toBangla(temp);
+        document.getElementById('humidityValue').innerText = toBangla(hum) + '%';
+        document.getElementById('windValue').innerText = toBangla(wind) + ' কিমি/ঘ';
+        document.getElementById('rainValue').innerText = toBangla(rainProb) + '%';
+        document.getElementById('weatherCondition').innerText = condBn;
+        const condIcon = document.getElementById('weatherConditionIcon');
+        if (condIcon) {
+          condIcon.className = 'fa-solid ' + iconConfig.icon;
+          condIcon.style.color = iconConfig.color;
+        }
+
+        const sunriseStr = currData.sys?.sunrise ? formatUnixTimeAmPm(currData.sys.sunrise) : '6:08 AM';
+        const sunsetStr = currData.sys?.sunset ? formatUnixTimeAmPm(currData.sys.sunset) : '5:15 PM';
+
+        const currentDetails = {
+          temp: temp,
+          humidity: hum,
+          wind: wind,
+          rain: rainProb,
+          condBn: condBn,
+          sunrise: sunriseStr,
+          sunset: sunsetStr
+        };
+
+        let dailyData = null;
+        if (foreData && foreData.list) {
+          dailyData = mapOwmForecastTo5Days(foreData.list);
+        }
+        window.selectedForecastIndex = 0;
+        renderTallColorfulForecastCards(dailyData, currentDetails);
+
+        const placeToSave = resolvedPlace && resolvedPlace !== 'ওয়েদার লোড হচ্ছে...' ? resolvedPlace : (document.getElementById('weatherDistrict')?.innerText !== 'ওয়েদার লোড হচ্ছে...' ? document.getElementById('weatherDistrict')?.innerText : 'বর্তমান অবস্থান');
+
+        if (placeToSave && placeToSave !== 'বর্তমান অবস্থান') {
+          const distEl = document.getElementById('weatherDistrict');
+          if (distEl && distEl.innerText === 'ওয়েদার লোড হচ্ছে...') distEl.innerText = placeToSave;
+        }
+
+        // শেষ ভ্যালিড ডেটা ক্যাশে সেভ (০ms ইন্সট্যান্ট রেন্ডার)
+        window._lastValidWeather = {
+          temp: temp,
+          humidity: hum,
+          wind: wind,
+          rain: rainProb,
+          condBn: condBn,
+          iconConfig: iconConfig,
+          placeName: placeToSave,
+          sunrise: sunriseStr,
+          sunset: sunsetStr,
+          daily: dailyData,
+          currentDetails: currentDetails,
+          timestamp: Date.now()
+        };
+        saveValidWeatherToCache(window._lastValidWeather);
+        return;
+      }
+
+      // Open-Meteo Fallback
+      await fetchOpenMeteoFallback(lat, lon, resolvedPlace);
+    }
+
+    async function fetchOpenMeteoFallback(lat, lon, resolvedPlace) {
+      try {
+        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const curr = data.current || {};
+        const daily = data.daily || {};
+        const temp = Math.round(curr.temperature_2m ?? 28);
+        const hum = Math.round(curr.relative_humidity_2m ?? 65);
+        const wind = Math.round(curr.wind_speed_10m ?? 12);
+        const rainProb = Math.round(daily.precipitation_probability_max?.[0] ?? 20);
+        const condBn = wmoCodeToConditionBn(curr.weather_code ?? 0);
+        const iconConfig = getWeatherIconClass(condBn);
+
+        document.getElementById('tempValue').innerText = toBangla(temp);
+        document.getElementById('humidityValue').innerText = toBangla(hum) + '%';
+        document.getElementById('windValue').innerText = toBangla(wind) + ' কিমি/ঘ';
+        document.getElementById('rainValue').innerText = toBangla(rainProb) + '%';
+        document.getElementById('weatherCondition').innerText = condBn;
+        const condIcon = document.getElementById('weatherConditionIcon');
+        if (condIcon) {
+          condIcon.className = 'fa-solid ' + iconConfig.icon;
+          condIcon.style.color = iconConfig.color;
+        }
+        const currentDetails = {
+          temp: temp,
+          humidity: hum,
+          wind: wind,
+          rain: rainProb,
+          condBn: condBn,
+          sunrise: '6:08 AM',
+          sunset: '5:15 PM'
+        };
+        window.selectedForecastIndex = 0;
+        renderTallColorfulForecastCards(daily, currentDetails);
+
+        const placeToSave = resolvedPlace && resolvedPlace !== 'ওয়েদার লোড হচ্ছে...' ? resolvedPlace : (document.getElementById('weatherDistrict')?.innerText !== 'ওয়েদার লোড হচ্ছে...' ? document.getElementById('weatherDistrict')?.innerText : 'বর্তমান অবস্থান');
+
+        window._lastValidWeather = {
+          temp: temp,
+          humidity: hum,
+          wind: wind,
+          rain: rainProb,
+          condBn: condBn,
+          iconConfig: iconConfig,
+          placeName: placeToSave,
+          sunrise: '6:08 AM',
+          sunset: '5:15 PM',
+          daily: daily,
+          currentDetails: currentDetails,
+          timestamp: Date.now()
+        };
+        saveValidWeatherToCache(window._lastValidWeather);
+        console.log('[Weather Step 2] Open-Meteo fallback weather updated:', { temp, hum, wind, rainProb, condBn });
+      } catch (e) {
+        console.log('[Weather Step 2] Open-Meteo fallback error:', e?.message || e);
+      }
+    }
+
+    function initLiveLocationWeatherListener() {
+      // ০ms ইন্সট্যান্ট ক্যাশ রেন্ডার (যদি শেষ ভ্যালিড ডাটা থাকে)
+      const restored = restoreLastValidWeatherIfAvailable();
+      if (!restored) {
+        renderLoadingWeatherState();
+      }
+      requestLiveWeatherLocation();
+
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then((perm) => {
+          if (perm.state === 'denied') {
+            renderLocationOffWeather();
+          } else if (perm.state === 'granted') {
+            isWeatherLocationOff = false;
+            requestLiveWeatherLocation();
+          }
+          perm.onchange = () => {
+            if (perm.state === 'granted') {
+              isWeatherLocationOff = false;
+              const btn = document.getElementById('enableLocationBtn');
+              if (btn) btn.style.display = 'none';
+              requestLiveWeatherLocation();
+            } else if (perm.state === 'denied') {
+              renderLocationOffWeather();
+            }
+          };
+        }).catch(() => {});
+      }
+
+      // অ্যাপ বা ট্যাব থেকে বের হয়ে আবার ফিরে এলে (focus, pageshow, visibilitychange)
+      const onAppResume = () => {
+        if (document.hidden) return;
+        // ১. শেষ ভ্যালিড ওয়েদার ডাটা তাৎক্ষণিকভাবে ধরে রাখা (কোনো 000 হবে না)
+        restoreLastValidWeatherIfAvailable();
+        // ২. কোনো স্ক্রোল ছাড়াই সরাসরি ব্যাকগ্রাউন্ডে ফ্রেশ ডাটা আপডেট
+        requestLiveWeatherLocation(true);
+      };
+
+      window.addEventListener('focus', onAppResume);
+      window.addEventListener('pageshow', onAppResume);
+      document.addEventListener('visibilitychange', onAppResume);
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initLiveLocationWeatherListener);
+    } else {
+      initLiveLocationWeatherListener();
+    }
     async function fetchLiveWeather(district) {
+      if (navigator.geolocation) {
+        requestLiveWeatherLocation();
+        return;
+      }
       const cleanDistrict = (district || 'ঢাকা').replace(' জেলা', '').trim();
       selectedDistrictName = cleanDistrict;
       const distEl = document.getElementById('weatherDistrict');
@@ -14477,120 +15659,19 @@
     }
 
     function render5DayForecastFromApi(list, currData) {
-      const groups = {};
-      const dateMap = {};
-      list.forEach(item => {
-        const d = new Date(item.dt * 1000);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        if (!groups[key]) {
-          groups[key] = [];
-          dateMap[key] = d;
-        }
-        groups[key].push(item);
-      });
-
-      const now = new Date();
-      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const daysToRender = [];
-
-      // ১ ও ৩. "আজ" (Day 0) এর ডেটা প্রসেসিং (Current Weather API + ফোরকাস্টের আজকের ডেটা)
-      let todayMaxT = currData?.main?.temp || 26;
-      let todayMinT = currData?.main?.temp || 22;
-      let todayMaxPop = 0;
-      let todayCondCounts = {};
-
-      if (groups[todayKey] && groups[todayKey].length > 0) {
-        groups[todayKey].forEach(it => {
-          if (it.main.temp_max > todayMaxT) todayMaxT = it.main.temp_max;
-          if (it.main.temp_min < todayMinT) todayMinT = it.main.temp_min;
-          if (it.pop && it.pop > todayMaxPop) todayMaxPop = it.pop;
-          const c = translateConditionBn(it.weather[0]?.main, it.weather[0]?.description);
-          todayCondCounts[c] = (todayCondCounts[c] || 0) + 1;
-        });
-      } else {
-        const currTemp = currData?.main?.temp || 26;
-        todayMaxT = Math.max(currData?.main?.temp_max || (currTemp + 2), currTemp);
-        todayMinT = Math.min(currData?.main?.temp_min || (currTemp - 4), currTemp);
-        if (list.length > 0 && list[0].pop !== undefined) {
-          todayMaxPop = list[0].pop;
-        }
-      }
-
-      const todayBestCond = Object.keys(todayCondCounts).sort((a, b) => todayCondCounts[b] - todayCondCounts[a])[0]
-        || (currData?.weather?.[0] ? translateConditionBn(currData.weather[0].main, currData.weather[0].description) : 'পরিষ্কার আকাশ');
-
-      daysToRender.push({
-        title: 'আজ',
-        dateStr: toBangla(now.getDate()) + ' ' + bdMonths[now.getMonth()],
-        iconConfig: getWeatherIconClass(todayBestCond),
-        maxT: todayMaxT,
-        minT: todayMinT,
-        pop: todayMaxPop
-      });
-
-      // ভবিষ্যৎ দিনগুলো (Tomorrow, Day 2, Day 3, Day 4) সর্ট করে ক্যালেন্ডার তারিখ অনুযায়ী যোগ করা
-      const futureKeys = Object.keys(groups).filter(k => k > todayKey).sort();
-
-      for (let i = 0; i < futureKeys.length; i++) {
-        if (daysToRender.length >= 5) break;
-        const fk = futureKeys[i];
-        const items = groups[fk];
-        const targetDate = dateMap[fk];
-
-        let maxT = -999, minT = 999, maxPop = 0;
-        let condCounts = {};
-
-        items.forEach(it => {
-          if (it.main.temp_max > maxT) maxT = it.main.temp_max;
-          if (it.main.temp_min < minT) minT = it.main.temp_min;
-          if (it.pop && it.pop > maxPop) maxPop = it.pop;
-          const c = translateConditionBn(it.weather[0]?.main, it.weather[0]?.description);
-          condCounts[c] = (condCounts[c] || 0) + 1;
-        });
-
-        const bestCond = Object.keys(condCounts).sort((a, b) => condCounts[b] - condCounts[a])[0] || 'পরিষ্কার আকাশ';
-
-        // ক্যালেন্ডার ডেট ডিফারেন্স ভিত্তিক নিখুঁত দিন গণনা
-        const targetZero = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
-        const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const diffDays = Math.round((targetZero - todayZero) / (24 * 3600 * 1000));
-
-        let dayTitle = 'কাল';
-        if (diffDays === 1) {
-          dayTitle = 'কাল';
-        } else {
-          const dayIdx = (targetDate.getDay() + 6) % 7;
-          dayTitle = bdWeekdays[dayIdx] || 'দিন';
-        }
-
-        const dateStr = toBangla(targetDate.getDate()) + ' ' + bdMonths[targetDate.getMonth()];
-
-        daysToRender.push({
-          title: dayTitle,
-          dateStr: dateStr,
-          iconConfig: getWeatherIconClass(bestCond),
-          maxT: maxT === -999 ? (currData?.main?.temp || 26) + 2 : maxT,
-          minT: minT === 999 ? (currData?.main?.temp || 26) - 4 : minT,
-          pop: maxPop
-        });
-      }
-
-      const container = document.getElementById('forecast5DayGrid');
-      if (!container) return;
-
-      container.innerHTML = daysToRender.map((d, idx) => {
-        const isLast = idx === daysToRender.length - 1;
-        return `
-          <div class="forecast-day-col">
-            <span class="forecast-day-name">${d.title}</span>
-            <span class="forecast-day-date">${d.dateStr}</span>
-            <i class="fa-solid ${d.iconConfig.icon} forecast-day-icon" style="color: ${d.iconConfig.color};"></i>
-            <span class="forecast-day-temp">${toBangla(Math.round(d.maxT))}° / ${toBangla(Math.round(d.minT))}°</span>
-            <span class="forecast-day-rain">বৃষ্টি ${toBangla(Math.round(d.pop * 100))}%</span>
-          </div>
-          ${!isLast ? '<div class="forecast-day-divider"></div>' : ''}
-        `;
-      }).join('');
+      if (!list || list.length === 0) return;
+      const dailyData = mapOwmForecastTo5Days(list);
+      const currentDetails = {
+        temp: Math.round(currData?.main?.temp ?? 28),
+        humidity: currData?.main?.humidity ?? 65,
+        wind: Math.round((currData?.wind?.speed || 2.5) * 3.6),
+        rain: Math.round((list[0]?.pop || 0.2) * 100),
+        condBn: currData?.weather?.[0] ? translateConditionBn(currData.weather[0].main, currData.weather[0].description) : 'পরিষ্কার আকাশ',
+        sunrise: currData?.sys?.sunrise ? formatUnixTimeAmPm(currData.sys.sunrise) : '6:08 AM',
+        sunset: currData?.sys?.sunset ? formatUnixTimeAmPm(currData.sys.sunset) : '5:15 PM'
+      };
+      window.selectedForecastIndex = 0;
+      renderTallColorfulForecastCards(dailyData, currentDetails);
     }
 
     function renderFallback5DayForecast(cleanDistrict) {
@@ -17910,10 +18991,10 @@
     let webForgotResolvedUser = null;
     let webResetPageTarget = null;
 
-    const APPS_SCRIPT_RESET_EMAIL_URL = 'https://script.google.com/macros/s/AKfycbyq4QFRBfEHwIHkIHVizrKY7WDDS-mGG8YEPCJMZAzsdJeYG5YVfa9DX8M2Ozanpc75-w/exec';
+    const APPS_SCRIPT_RESET_EMAIL_URL = 'https://script.google.com/macros/s/AKfycbwFf4fYW6ZD-N8cWtgFWLSjpE9TPd-uRCtFnfjwHK_uyNwNA60z325nwSFqzey5p8djTg/exec';
     const EMAIL_CONFIG = {
       bannerImageUrl: 'https://pub-660f3103c4924ba0a9526f4bbc8dd392.r2.dev/assets/images/Email%20template%20photo.jpg',
-      resetBaseUrl: 'https://rasedulkarim-portpolio.netlify.app/'
+      resetBaseUrl: window.location.origin + window.location.pathname
     };
 
     function buildWebPasswordResetEmailHtml(userName, toEmail, resetLink) {
@@ -18762,8 +19843,8 @@
         // ২. কনফার্মেশন Global Popup (হুট করে লিংক পাঠাবে না)
         showGlobalPopup({
           title: 'একাউন্ট পাওয়া গেছে',
-          message: `এই ইমেইল (${email}) দিয়ে একাউন্ট পাওয়া গেছে (নাম: ${displayName})। আপনি কি এখন পাসওয়ার্ড রিসেট লিংক পাঠাতে চান?`,
-          btnText: 'হ্যাঁ, লিংক পাঠান',
+          message: `এই ইমেইল (${email}) দিয়ে একাউন্ট পাওয়া গেছে (নাম: ${displayName})। আপনি কি এখন পাসওয়ার্ড রিসেট কোড পাঠাতে চান?`,
+          btnText: 'হ্যাঁ, কোড পাঠান',
           secondaryBtnText: 'বাতিল',
           onConfirm: async () => {
             await sendConfirmedWebResetEmail(uid, email, displayName);
@@ -18786,9 +19867,23 @@
         const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
         let token = '';
         for (let i = 0; i < 32; i++) token += chars[Math.floor(Math.random() * chars.length)];
+        let digitLength = 8;
+        let resetCode = '';
+        while (!resetCode) {
+          for (let attempt = 0; attempt < 5; attempt++) {
+            let candidate = String(1 + Math.floor(Math.random() * 9));
+            for (let i = 1; i < digitLength; i++) candidate += String(Math.floor(Math.random() * 10));
+            const dup = await firebase.firestore().collection('users').where('passwordResetCode', '==', candidate).limit(1).get();
+            if (dup.empty) { resetCode = candidate; break; }
+          }
+          if (!resetCode) digitLength++;
+        }
         const expiresAt = Date.now() + 30 * 60 * 1000;
 
         await firebase.firestore().collection('users').doc(uid).update({
+          passwordResetCode: resetCode,
+          passwordResetCodeLength: digitLength,
+          passwordResetUsed: false,
           passwordResetToken: token,
           passwordResetExpiresAt: expiresAt,
           lastPasswordResetSentAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -18797,16 +19892,24 @@
 
         const resetLink = `${EMAIL_CONFIG.resetBaseUrl}?action=reset_password&uid=${encodeURIComponent(uid)}&token=${encodeURIComponent(token)}`;
 
-        await fetch(APPS_SCRIPT_RESET_EMAIL_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            toEmail: email,
-            userName: displayName || 'কৃষক ভাই',
-            resetLink: resetLink
-          })
-        });
+        const ctrl = new AbortController();
+        const timerId = setTimeout(() => ctrl.abort(), 12000);
+        try {
+          await fetch(APPS_SCRIPT_RESET_EMAIL_URL, {
+            method: 'POST',
+            mode: 'no-cors',
+            signal: ctrl.signal,
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              toEmail: email,
+              userName: displayName || 'কৃষক ভাই',
+              resetCode: resetCode,
+              resetLink: resetLink
+            })
+          });
+        } finally {
+          clearTimeout(timerId);
+        }
 
         localStorage.setItem('kk_pwd_reset_sent_' + uid, String(Date.now()));
         if (webForgotResolvedUser) {
@@ -18816,9 +19919,10 @@
         if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
         closeForgotPasswordPage();
         showGlobalPopup({
-          title: 'রিসেট লিংক পাঠানো হয়েছে!',
-          message: 'আপনার নিবন্ধিত ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স (বা স্প্যাম ফোল্ডার) চেক করুন।',
-          btnText: 'ঠিক আছে'
+          title: 'রিসেট কোড ও লিংক পাঠানো হয়েছে!',
+          message: 'আপনার নিবন্ধিত ইমেইলে ৬-সংখ্যার রিসেট কোড ও লিংক পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স (বা স্প্যাম ফোল্ডার) চেক করুন।',
+          btnText: 'পাসওয়ার্ড সেট করুন',
+          onConfirm: () => openWebResetPasswordByCode(uid, email)
         });
       } catch (err) {
         if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
@@ -18898,7 +20002,14 @@
           });
           return;
         }
-        webResetPageTarget = { uid, email: d.email || '' };
+        webResetPageTarget = { uid, email: d.email || '', byCode: false };
+        webResetPageTarget = { uid: targetUid, email: webResetPageTarget?.email || uData.email || '', byCode: true, isCodeVerified: true, verifiedResetCode: code };
+        const codeBox = document.getElementById('resetCodeBox');
+        const emailInputBox = document.getElementById('resetEmailBox');
+        const fieldsBox = document.getElementById('resetPasswordFieldsBox');
+        if (codeBox) codeBox.style.display = 'none';
+        if (emailInputBox) emailInputBox.style.display = 'none';
+        if (fieldsBox) fieldsBox.style.display = 'flex';
         const emailEl = document.getElementById('resetPageLockedEmail');
         const emailBox = document.getElementById('resetPageLockedEmailBox');
         if (emailEl && d.email) {
@@ -18917,11 +20028,154 @@
       }
     }
 
+    function renderWebResetOtpBoxes(count = 8) {
+      const container = document.getElementById('resetOtpContainer');
+      if (!container) return;
+      container.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.inputMode = 'numeric';
+        inp.maxLength = 1;
+        inp.dataset.idx = String(i);
+        inp.style.cssText = 'width:34px;height:44px;text-align:center;font-size:17px;font-weight:800;color:#0F766E;background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:10px;outline:none;transition:transform 0.16s ease,border-color 0.16s ease,background 0.16s ease;';
+        inp.addEventListener('focus', () => {
+          inp.style.borderColor = '#0F766E';
+          inp.style.transform = 'scale(1.08)';
+        });
+        inp.addEventListener('blur', () => {
+          inp.style.borderColor = inp.value ? '#10B981' : '#CBD5E1';
+          inp.style.transform = inp.value ? 'scale(1.03)' : 'scale(1)';
+        });
+        inp.addEventListener('input', (e) => {
+          const val = (e.target.value || '').replace(/[^0-9]/g, '');
+          e.target.value = val.slice(0, 1);
+          if (e.target.value) {
+            e.target.style.background = '#ECFDF5';
+            e.target.style.borderColor = '#10B981';
+            const next = container.querySelector(`input[data-idx="${i + 1}"]`);
+            if (next) next.focus();
+          } else {
+            e.target.style.background = '#F8FAFC';
+          }
+        });
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !inp.value && i > 0) {
+            const prev = container.querySelector(`input[data-idx="${i - 1}"]`);
+            if (prev) prev.focus();
+          }
+        });
+        inp.addEventListener('paste', (e) => {
+          e.preventDefault();
+          const pasted = ((e.clipboardData || window.clipboardData).getData('text') || '').replace(/[^0-9]/g, '');
+          if (!pasted) return;
+          if (pasted.length > count) renderWebResetOtpBoxes(pasted.length);
+          const inputs = container.querySelectorAll('input');
+          for (let j = 0; j < pasted.length && j < inputs.length; j++) {
+            inputs[j].value = pasted[j];
+            inputs[j].style.background = '#ECFDF5';
+            inputs[j].style.borderColor = '#10B981';
+          }
+          const focusIdx = Math.min(pasted.length - 1, inputs.length - 1);
+          if (inputs[focusIdx]) inputs[focusIdx].focus();
+        });
+        container.appendChild(inp);
+      }
+    }
+
+    function getWebResetOtpValue() {
+      const container = document.getElementById('resetOtpContainer');
+      if (!container) return '';
+      return Array.from(container.querySelectorAll('input')).map(el => (el.value || '').trim()).join('');
+    }
+
+    function openWebResetPasswordByCode(uid, email) {
+      const resolvedUid = uid || webForgotResolvedUser?.uid || '';
+      const resolvedEmail = email || webForgotResolvedUser?.email || (document.getElementById('fullForgotEmail')?.value || '').trim();
+      webResetPageTarget = { uid: resolvedUid, email: resolvedEmail, byCode: true, isCodeVerified: false, verifiedResetCode: '' };
+      const codeBox = document.getElementById('resetCodeBox');
+      const emailInputBox = document.getElementById('resetEmailBox');
+      const emailInp = document.getElementById('resetEmailInput');
+      const fieldsBox = document.getElementById('resetPasswordFieldsBox');
+      const emailEl = document.getElementById('resetPageLockedEmail');
+      const emailBox = document.getElementById('resetPageLockedEmailBox');
+      if (codeBox) codeBox.style.display = 'block';
+      renderWebResetOtpBoxes(8);
+      if (fieldsBox) fieldsBox.style.display = 'none';
+      if (resolvedEmail && emailEl && emailBox) {
+        emailEl.textContent = resolvedEmail;
+        emailBox.style.display = 'flex';
+        if (emailInputBox) emailInputBox.style.display = 'none';
+      } else {
+        if (emailBox) emailBox.style.display = 'none';
+        if (emailInputBox) emailInputBox.style.display = 'block';
+        if (emailInp) emailInp.value = resolvedEmail || '';
+      }
+      const page = document.getElementById('resetPasswordPage');
+      if (page) {
+        page.classList.add('active');
+        page.style.display = 'flex';
+      }
+    }
+
     function closeWebResetPasswordPage() {
       const page = document.getElementById('resetPasswordPage');
       if (page) {
         page.classList.remove('active');
         page.style.display = 'none';
+      }
+    }
+
+    async function verifyWebResetCode() {
+      const code = getWebResetOtpValue();
+      if (code.length < 8) {
+        showGlobalPopup({ title: 'কোড প্রয়োজন', message: 'সবগুলো ঘরে আপনার রিসেট কোডটি সঠিকভাবে বসান।', btnText: 'ঠিক আছে', type: 'warning' });
+        return;
+      }
+      let targetUid = webResetPageTarget?.uid || '';
+      if (!targetUid) {
+        const em = (document.getElementById('resetEmailInput')?.value || '').trim();
+        if (!em) {
+          showGlobalPopup({ title: 'ইমেইল প্রয়োজন', message: 'আপনার নিবন্ধিত ইমেইল লিখুন।', btnText: 'ঠিক আছে', type: 'warning' });
+          return;
+        }
+        if (typeof showGlobalLoading === 'function') showGlobalLoading('একাউন্ট খোঁজা হচ্ছে...');
+        const snap = await firebase.firestore().collection('users').where('email', '==', em).limit(1).get();
+        if (snap.empty) {
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+          showGlobalPopup({ title: 'পাওয়া যায়নি', message: 'এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।', btnText: 'ঠিক আছে', type: 'error' });
+          return;
+        }
+        targetUid = snap.docs[0].id;
+        webResetPageTarget = { uid: targetUid, email: em, byCode: true };
+      }
+      if (typeof showGlobalLoading === 'function') showGlobalLoading('কোড যাচাই হচ্ছে...');
+      try {
+        const uDoc = await firebase.firestore().collection('users').doc(targetUid).get();
+        const uData = uDoc.exists ? uDoc.data() : null;
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        if (!uData || uData.passwordResetUsed === true) {
+          showGlobalPopup({ title: 'কোডটি ব্যবহৃত', message: 'এই রিসেট কোডটি ইতিমধ্যে ব্যবহার করা হয়েছে।', btnText: 'ঠিক আছে', type: 'error' });
+          return;
+        }
+        if (Date.now() > Number(uData.passwordResetExpiresAt || 0)) {
+          showGlobalPopup({ title: 'মেয়াদ শেষ', message: 'রিসেট কোডের ৩০ মিনিটের মেয়াদ শেষ হয়ে গেছে।', btnText: 'ঠিক আছে', type: 'error' });
+          return;
+        }
+        if (String(uData.passwordResetCode || '').trim() !== code) {
+          showGlobalPopup({ title: 'ভুল কোড', message: 'আপনার দেওয়া রিসেট কোডটি সঠিক নয়।', btnText: 'ঠিক আছে', type: 'error' });
+          return;
+        }
+        webResetPageTarget = { uid: targetUid, email: webResetPageTarget?.email || uData.email || '', byCode: true, isCodeVerified: true, verifiedResetCode: code };
+        const codeBox = document.getElementById('resetCodeBox');
+        const emailInputBox = document.getElementById('resetEmailBox');
+        const fieldsBox = document.getElementById('resetPasswordFieldsBox');
+        if (codeBox) codeBox.style.display = 'none';
+        if (emailInputBox) emailInputBox.style.display = 'none';
+        if (fieldsBox) fieldsBox.style.display = 'flex';
+      } catch (e) {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        showGlobalPopup({ title: 'ত্রুটি', message: 'কোড যাচাই করা যায়নি।', btnText: 'ঠিক আছে', type: 'error' });
       }
     }
 
@@ -18936,11 +20190,44 @@
         showGlobalPopup({ title: 'পাসওয়ার্ড মেলেনি', message: 'দুটি পাসওয়ার্ড এক নয়। অনুগ্রহ করে একই পাসওয়ার্ড দুবার লিখুন।', btnText: 'ঠিক আছে', type: 'warning' });
         return;
       }
-      if (!webResetPageTarget?.uid) return;
+      let targetUid = webResetPageTarget?.uid || '';
+      if (webResetPageTarget?.byCode && !(webResetPageTarget?.isCodeVerified === true && webResetPageTarget?.verifiedResetCode)) {
+        const code = getWebResetOtpValue();
+        if (code.length !== 6) {
+          showGlobalPopup({ title: 'কোড প্রয়োজন', message: 'ইমেইলে পাওয়া ৬-সংখ্যার রিসেট কোডটি লিখুন।', btnText: 'ঠিক আছে', type: 'warning' });
+          return;
+        }
+        if (!targetUid) {
+          const em = (document.getElementById('resetEmailInput')?.value || '').trim();
+          if (!em) {
+            showGlobalPopup({ title: 'ইমেইল প্রয়োজন', message: 'আপনার নিবন্ধিত ইমেইল লিখুন।', btnText: 'ঠিক আছে', type: 'warning' });
+            return;
+          }
+          const snap = await firebase.firestore().collection('users').where('email', '==', em).limit(1).get();
+          if (snap.empty) {
+            showGlobalPopup({ title: 'পাওয়া যায়নি', message: 'এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।', btnText: 'ঠিক আছে', type: 'error' });
+            return;
+          }
+          targetUid = snap.docs[0].id;
+          webResetPageTarget.uid = targetUid;
+          webResetPageTarget.email = em;
+        }
+        if (typeof showGlobalLoading === 'function') showGlobalLoading('কোড যাচাই হচ্ছে...');
+        const uDoc = await firebase.firestore().collection('users').doc(targetUid).get();
+        const uData = uDoc.exists ? uDoc.data() : null;
+        if (!uData || String(uData.passwordResetCode || '').trim() !== code || Date.now() > Number(uData.passwordResetExpiresAt || 0)) {
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+          showGlobalPopup({ title: 'ভুল কোড বা মেয়াদ শেষ', message: 'রিসেট কোডটি সঠিক নয় অথবা ৩০ মিনিটের মেয়াদ শেষ হয়ে গেছে।', btnText: 'ঠিক আছে', type: 'error' });
+          return;
+        }
+      }
+      if (!targetUid) return;
       if (typeof showGlobalLoading === 'function') showGlobalLoading('নতুন পাসওয়ার্ড সেভ হচ্ছে...');
       try {
-        await firebase.firestore().collection('users').doc(webResetPageTarget.uid).update({
+        await firebase.firestore().collection('users').doc(targetUid).update({
           password: p1,
+          passwordResetUsed: true,
+          passwordResetCode: firebase.firestore.FieldValue.delete(),
           passwordResetToken: firebase.firestore.FieldValue.delete(),
           passwordResetExpiresAt: firebase.firestore.FieldValue.delete(),
           lastPasswordReset: firebase.firestore.FieldValue.serverTimestamp()
@@ -19616,6 +20903,7 @@
 
     let pendingProfileImageBlob = null;
     let pendingProfileImageDataUrl = null;
+    let editProfileUserUnsubscribe = null;
 
     function populateEditProfileDistricts(selectedDistrict, selectedUpazila) {
       const distSelect = document.getElementById('editProfileDistrict');
@@ -19709,10 +20997,14 @@
       if (pStatusEl) pStatusEl.innerText = getLoginCredentialStatus(lastPhoneUpdate);
       if (eStatusEl) eStatusEl.innerText = getLoginCredentialStatus(lastEmailUpdate);
 
-      // Real-time listener for user doc in Firestore to ensure dynamic status update
+      // Real-time listener for user doc in Firestore to ensure dynamic status update (Read-Optimized with cleanup)
+      if (editProfileUserUnsubscribe) {
+        editProfileUserUnsubscribe();
+        editProfileUserUnsubscribe = null;
+      }
       const activeUid = getActiveWebUserId();
       if (activeUid && typeof db !== 'undefined' && db) {
-        db.collection('users').doc(activeUid).onSnapshot(doc => {
+        editProfileUserUnsubscribe = db.collection('users').doc(activeUid).onSnapshot(doc => {
           if (doc.exists) {
             const d = doc.data();
             const liveLastUpdate = d.last_login_id_update || d.lastLoginIdUpdate;
@@ -19734,6 +21026,11 @@
     }
 
     function closeEditProfilePage() {
+      // Read Optimization: লিসেনার আনসাবস্ক্রাইব করে মেমোরি লিক ও অপ্রয়োজনীয় ব্যাকগ্রাউন্ড রিড বন্ধ করা
+      if (editProfileUserUnsubscribe) {
+        editProfileUserUnsubscribe();
+        editProfileUserUnsubscribe = null;
+      }
       const page = document.getElementById('editProfilePage');
       if (page) {
         page.classList.remove('active');
@@ -20536,10 +21833,7 @@
       if (pmChar) pmChar.innerText = name.charAt(0) || 'ক';
 
       if (district) {
-        selectedDistrictName = district.replace(' জেলা', '').trim();
-        const wd = document.getElementById('weatherDistrict');
-        if (wd) wd.innerText = selectedDistrictName;
-        fetchLiveWeather(selectedDistrictName);
+        // প্রোফাইলের জেলা আলাদা রাখা হলো যাতে লাইভ GPS লোকেশন ওভাররাইড না হয়
       }
     }
 
@@ -22679,20 +23973,48 @@
       }).join('');
     }
 
+    let notifGlobalLoadingTimer = null;
+
     function openNotificationsPage() {
       currentNotifFilter = 'all';
+
+      // ১. আল্ট্রা-ফাস্ট লোডিং (0ms): মেমোরি বা লোকালস্টোরেজ ক্যাশ থাকলে সাথে সাথে রেন্ডার
+      if (!notificationsList || notificationsList.length === 0) {
+        const cached = getWebTabCache('notifications');
+        if (cached && cached.length > 0) {
+          notificationsList = cached;
+        }
+      }
+
       updateNotifFilterChipsUI();
       renderNotifications();
+
       const page = document.getElementById('notificationsPage');
       if (page) {
         page.classList.add('active');
         window.history.pushState({ page: 'notifications' }, '');
       }
-      // Lazy Load: Attach notifications listener with limit(50) on open
-      if (typeof initNotificationsLiveSync === 'function') initNotificationsLiveSync();
+
+      // ২. যদি কোনো ক্যাশ না থাকে (প্রথমবার লোড), তবে Global Popup লোডিং দেখানো
+      if (!notificationsList || notificationsList.length === 0) {
+        if (typeof showGlobalLoading === 'function') {
+          showGlobalLoading('নোটিফিকেশন লোড হচ্ছে...');
+        }
+        if (notifGlobalLoadingTimer) clearTimeout(notifGlobalLoadingTimer);
+        notifGlobalLoadingTimer = setTimeout(() => {
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        }, 3500);
+      }
+
+      // ৩. ব্যাকগ্রাউন্ডে ফ্রেশ ডাটা লাইভ সিঙ্ক (Firestore Read Optimization অক্ষত রেখে)
+      if (typeof initNotificationsLiveSync === 'function') {
+        initNotificationsLiveSync();
+      }
     }
 
     function closeNotificationsPage() {
+      if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+      if (notifGlobalLoadingTimer) clearTimeout(notifGlobalLoadingTimer);
       closeGlobalPopup();
       const existing = document.getElementById('notifDetailModal');
       if (existing) existing.remove();
@@ -22880,7 +24202,7 @@
       updateNotificationBadge();
       renderNotifications();
       if (db) {
-        db.collection('notifications').where('isSeen', '==', false).get().then(snap => {
+        db.collection('notifications').where('isSeen', '==', false).limit(100).get().then(snap => {
           const batch = db.batch();
           snap.forEach(d => batch.update(d.reference, { isSeen: true }));
           batch.commit().catch(e => console.warn('Mark all seen sync:', e));
@@ -23879,90 +25201,103 @@
        ========================================================================== */
     function getWebTabCache(key) {
       try {
-        const raw = sessionStorage.getItem('krishi_web_cache_' + key);
+        const raw = localStorage.getItem('krishi_web_cache_' + key) || sessionStorage.getItem('krishi_web_cache_' + key);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.ts && (Date.now() - parsed.ts < 10 * 60 * 1000)) {
-          return parsed.data;
-        }
+        if (Array.isArray(parsed)) return parsed;
+        if (parsed && Array.isArray(parsed.data)) return parsed.data;
+        if (parsed && parsed.data) return parsed.data;
       } catch (_) {}
       return null;
     }
 
     function setWebTabCache(key, data) {
       try {
-        sessionStorage.setItem('krishi_web_cache_' + key, JSON.stringify({ ts: Date.now(), data }));
+        const str = JSON.stringify({ ts: Date.now(), data });
+        localStorage.setItem('krishi_web_cache_' + key, str);
+        sessionStorage.setItem('krishi_web_cache_' + key, str);
       } catch (_) {}
     }
 
     function initNotificationsLiveSync() {
       const cached = getWebTabCache('notifications');
-      if (cached && cached.length > 0) {
+      if (cached && cached.length > 0 && (!notificationsList || notificationsList.length === 0)) {
         notificationsList = cached;
         updateNotificationBadge();
         renderNotifications();
+      }
+      if (!db) {
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
         return;
       }
-      if (!db) return;
       const unsub = db.collection('notifications').limit(20).onSnapshot(snapshot => {
-        window.logFirestoreRead('App notifications', snapshot.size);
-        if (!snapshot.empty) {
-          const liveList = [];
-          snapshot.forEach(doc => {
-            const d = doc.data();
-            const notifType = String(d.type || 'general').toLowerCase();
-            let icon = 'fa-bell';
-            let color = '#2E7D32';
-            let bgColor = '#E8F5E9';
-            if (notifType.includes('weather') || notifType.includes('সতর্কতা') || notifType.includes('ঝড়') || notifType.includes('আবহাওয়া')) {
-              icon = 'fa-triangle-exclamation';
-              color = '#E65100';
-              bgColor = '#FFF3E0';
-            } else if (notifType.includes('crop') || notifType.includes('ফসল') || notifType.includes('বালাই')) {
-              icon = 'fa-seedling';
-              color = '#2E7D32';
-              bgColor = '#E8F5E9';
-            } else if (notifType.includes('market') || notifType.includes('বাজার') || notifType.includes('দর')) {
-              icon = 'fa-store';
-              color = '#1565C0';
-              bgColor = '#E3F2FD';
-            }
+        try {
+          window.logFirestoreRead('App notifications', snapshot.size);
+          if (!snapshot.empty) {
+            const liveList = [];
+            snapshot.forEach(doc => {
+              const d = doc.data();
+              const notifType = String(d.type || 'general').toLowerCase();
+              let icon = 'fa-bell';
+              let color = '#2E7D32';
+              let bgColor = '#E8F5E9';
+              if (notifType.includes('weather') || notifType.includes('সতর্কতা') || notifType.includes('ঝড়') || notifType.includes('আবহাওয়া')) {
+                icon = 'fa-triangle-exclamation';
+                color = '#E65100';
+                bgColor = '#FFF3E0';
+              } else if (notifType.includes('crop') || notifType.includes('ফসল') || notifType.includes('বালাই')) {
+                icon = 'fa-seedling';
+                color = '#2E7D32';
+                bgColor = '#E8F5E9';
+              } else if (notifType.includes('market') || notifType.includes('বাজার') || notifType.includes('দর')) {
+                icon = 'fa-store';
+                color = '#1565C0';
+                bgColor = '#E3F2FD';
+              }
 
-            let rawTime = 0;
-            const ts = d.timestamp || d.updatedAt;
-            if (ts) {
-              if (ts.toMillis) rawTime = ts.toMillis();
-              else if (typeof ts.toDate === 'function') rawTime = ts.toDate().getTime();
-              else if (typeof ts === 'string') rawTime = new Date(ts).getTime() || 0;
-              else if (typeof ts === 'number') rawTime = ts;
-            }
+              let rawTime = 0;
+              const ts = d.timestamp || d.updatedAt;
+              if (ts) {
+                if (ts.toMillis) rawTime = ts.toMillis();
+                else if (typeof ts.toDate === 'function') rawTime = ts.toDate().getTime();
+                else if (typeof ts === 'string') rawTime = new Date(ts).getTime() || 0;
+                else if (typeof ts === 'number') rawTime = ts;
+              }
 
-            liveList.push({
-              id: d.id || doc.id,
-              title: (d.title || d.heading || d.name || 'নোটিফিকেশন').trim(),
-              message: (d.message || d.description || d.details || d.body || '').trim(),
-              time: formatRelativeTime(ts),
-              rawTime: rawTime,
-              isSeen: d.isSeen === true || d.is_seen === true,
-              type: (d.type || 'general').trim(),
-              imageUrl: (d.imageUrl || d.image_url || d.image || '').trim(),
-              actionUrl: (d.actionUrl || d.action_url || d.actionLink || d.action_link || d.link || d.url || '').trim(),
-              icon: icon,
-              color: color,
-              bgColor: bgColor
+              liveList.push({
+                id: d.id || doc.id,
+                title: (d.title || d.heading || d.name || 'নোটিফিকেশন').trim(),
+                message: (d.message || d.description || d.details || d.body || '').trim(),
+                time: formatRelativeTime(ts),
+                rawTime: rawTime,
+                isSeen: d.isSeen === true || d.is_seen === true,
+                type: (d.type || 'general').trim(),
+                imageUrl: (d.imageUrl || d.image_url || d.image || '').trim(),
+                actionUrl: (d.actionUrl || d.action_url || d.actionLink || d.action_link || d.link || d.url || '').trim(),
+                icon: icon,
+                color: color,
+                bgColor: bgColor
+              });
             });
-          });
-          liveList.sort((a, b) => b.rawTime - a.rawTime);
-          notificationsList = liveList;
-          setWebTabCache('notifications', notificationsList);
-          updateNotificationBadge();
-          renderNotifications();
-        } else {
-          notificationsList = [];
-          updateNotificationBadge();
-          renderNotifications();
+            liveList.sort((a, b) => b.rawTime - a.rawTime);
+            notificationsList = liveList;
+            setWebTabCache('notifications', notificationsList);
+            updateNotificationBadge();
+            renderNotifications();
+          } else if (!notificationsList || notificationsList.length === 0) {
+            notificationsList = [];
+            updateNotificationBadge();
+            renderNotifications();
+          }
+        } finally {
+          if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+          if (notifGlobalLoadingTimer) clearTimeout(notifGlobalLoadingTimer);
         }
-      }, err => console.warn("Notifications sync notice:", err));
+      }, err => {
+        console.warn("Notifications sync notice:", err);
+        if (typeof hideGlobalLoading === 'function') hideGlobalLoading();
+        if (notifGlobalLoadingTimer) clearTimeout(notifGlobalLoadingTimer);
+      });
       registerActiveListener('notifications', unsub);
     }
 
@@ -24231,7 +25566,7 @@
       showInitialLoaders();
       updateDynamicGreeting();
       setInterval(updateDynamicGreeting, 60000);
-      fetchLiveWeather(selectedDistrictName || 'ঢাকা');
+      requestLiveWeatherLocation();
       renderCommunityPosts();
       updateNotificationBadge();
       initFirestoreLiveSync();

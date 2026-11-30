@@ -7,12 +7,12 @@ class PasswordResetEmailService {
 
   /// Google Apps Script Web App URL & R2 Banner Config
   static const String appsScriptWebAppUrl =
-      'https://script.google.com/macros/s/AKfycbyq4QFRBfEHwIHkIHVizrKY7WDDS-mGG8YEPCJMZAzsdJeYG5YVfa9DX8M2Ozanpc75-w/exec';
+      'https://script.google.com/macros/s/AKfycbwFf4fYW6ZD-N8cWtgFWLSjpE9TPd-uRCtFnfjwHK_uyNwNA60z325nwSFqzey5p8djTg/exec';
 
   static const Map<String, String> emailConfig = {
     'bannerImageUrl':
         'https://pub-660f3103c4924ba0a9526f4bbc8dd392.r2.dev/assets/images/Email%20template%20photo.jpg',
-    'resetBaseUrl': 'https://rasedulkarim-portpolio.netlify.app',
+    'resetBaseUrl': 'krishikotha://reset-password',
   };
 
   static bool get isConfigured => appsScriptWebAppUrl.isNotEmpty;
@@ -124,11 +124,13 @@ class PasswordResetEmailService {
     required String userName,
     required String uid,
     required String token,
+    String resetCode = '',
   }) async {
     final resetLink = buildResetLink(uid: uid, token: token);
     final payload = jsonEncode({
       'toEmail': toEmail,
       'userName': userName.isNotEmpty ? userName : 'কৃষক ভাই',
+      'resetCode': resetCode,
       'resetLink': resetLink,
     });
 

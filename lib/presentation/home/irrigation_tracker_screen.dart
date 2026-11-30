@@ -132,15 +132,13 @@ class _IrrigationTrackerScreenState extends State<IrrigationTrackerScreen> {
       final uid = fbUser?.uid ?? auth.user?.uid;
 
       if (uid != null && uid.isNotEmpty && !uid.startsWith('guest_')) {
-        final userDoc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
-        if (userDoc.exists && userDoc.data() != null) {
-          final data = userDoc.data()!;
-          final docDistrict = (data['district'] as String? ?? data['userDistrict'] as String? ?? '').trim();
-          if (docDistrict.isNotEmpty) {
-            foundDistrict = docDistrict.replaceAll(' জেলা', '');
-          }
+        // ১. লোকাল AuthProvider ক্যাশ থেকে প্রাথমিক জেলা সেট (০ রিড খরচ)
+        final localDistrict = (auth.user?.district ?? '').trim().replaceAll(' জেলা', '');
+        if (localDistrict.isNotEmpty) {
+          foundDistrict = localDistrict;
         }
 
+        // ২. অপ্রয়োজনীয় ডাবল-রিড (.get()) বাদ দিয়ে সরাসরি snapshots() লিসেনার ব্যবহার
         _userDocSubscription?.cancel();
         _userDocSubscription = FirebaseFirestore.instance
             .collection('users')

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -91,92 +92,96 @@ class IrrigationBackgroundService {
     }
   }
 
-  /// ফায়ারবেসে সকল ইউজারের ফসলের ১ ঘণ্টার লেজি/ব্যাকগ্রাউন্ড সিঙ্ক সম্পাদন
+  /// ফায়ারবেসে বর্তমান ডিভাইসের ইউজারের ফসলের ১ ঘণ্টার লেজি/ব্যাকগ্রাউন্ড সিঙ্ক সম্পাদন (Read-Optimized)
   static Future<void> performHourlySync() async {
     debugPrint("Starting Irrigation 1-Hour Background Sync...");
     final now = DateTime.now();
 
     try {
-      final usersSnapshot = await FirebaseFirestore.instance.collection('users').get();
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) {
+        debugPrint("Irrigation Background Sync: No active user logged in. Skipping.");
+        return;
+      }
+      final userId = currentUser.uid;
 
-      for (final userDoc in usersSnapshot.docs) {
-        final userId = userDoc.id;
-        final userDistrict = (userDoc.data()['district'] as String? ?? 'ঢাকা').replaceAll(' জেলা', '');
+      // অপ্টিমাইজড: সম্পূর্ণ ডাটাবেসের হাজার হাজার users কালেকশন রিড না করে শুধুমাত্র বর্তমান ইউজারের ১টি ডকুমেন্ট রিড
+      final userDoc = await FirebaseFirestore.instance.collection('users').doc(userId).get();
+      final userDistrict = (userDoc.data()?['district'] as String? ?? 'ঢাকা').replaceAll(' জেলা', '');
 
-        final cropsSnapshot = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(userId)
-            .collection('irrigation_tracker_crops')
-            .where('isDeleted', isEqualTo: false)
-            .get();
+      final cropsSnapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('irrigation_tracker_crops')
+          .where('isDeleted', isEqualTo: false)
+          .get();
 
-        for (final cropDoc in cropsSnapshot.docs) {
-          final data = cropDoc.data();
+      for (final cropDoc in cropsSnapshot.docs) {
+        final data = cropDoc.data();
 
-          // এক্সপায়ারি চেক: মেয়াদোত্তীর্ণ ফসল স্কিপ
-          final expRaw = data['expiryDate'];
-          DateTime? expDate;
-          if (expRaw is Timestamp) {
-            expDate = expRaw.toDate();
-          } else if (expRaw is DateTime) {
-            expDate = expRaw;
-          }
-          if (expDate != null && now.isAfter(expDate)) {
-            continue;
-          }
-
-          // ১ ঘণ্টার ডিফারেন্স যাচাই (Timestamp check)
-          final lastUpdatedRaw = data['last_updated'] ?? data['updatedAt'] ?? data['lastAiCheck'];
-          DateTime? lastUpdatedTime;
-          if (lastUpdatedRaw is Timestamp) {
-            lastUpdatedTime = lastUpdatedRaw.toDate();
-          } else if (lastUpdatedRaw is DateTime) {
-            lastUpdatedTime = lastUpdatedRaw;
-          } else if (data['last_updated_ms'] is num) {
-            lastUpdatedTime = DateTime.fromMillisecondsSinceEpoch((data['last_updated_ms'] as num).toInt());
-          } else if (data['createdAt'] is Timestamp) {
-            lastUpdatedTime = (data['createdAt'] as Timestamp).toDate();
-          }
-
-          final int diffMinutes = lastUpdatedTime != null ? now.difference(lastUpdatedTime).inMinutes : 999;
-          if (diffMinutes < 60) {
-            continue; // ৬০ মিনিটের কম হলে কোনো এপিআই কল হবে না
-          }
-
-          // ১ ঘণ্টা পার হলে ব্যাকগ্রাউন্ডেই Weather ও Gemini API কল
-          final cropDistrict = (data['weatherDistrict'] as String? ?? userDistrict).replaceAll(' জেলা', '');
-          final weather = await _fetchBackgroundWeather(cropDistrict);
-
-          final cropName = (data['cropName'] as String? ?? '').trim();
-          final cropAge = (data['cropAge'] as String? ?? '').trim();
-          final cropDetails = (data['cropDetails'] as String? ?? '').trim();
-
-          final aiResult = await _deepAnalyzeWithGemini(
-            cropName: cropName,
-            cropAge: cropAge,
-            cropDetails: cropDetails,
-            temp: weather.temp,
-            rainProb: weather.rainProb,
-          );
-
-          await cropDoc.reference.update({
-            'aiAdvice': aiResult.advice,
-            'aiStatus': aiResult.status,
-            'medicine_info': aiResult.medicineInfo,
-            'medicineInfo': aiResult.medicineInfo,
-            'medicine_suggestion': aiResult.medicineInfo,
-            'medicineSuggestion': aiResult.medicineInfo,
-            'last_updated': FieldValue.serverTimestamp(),
-            'last_updated_ms': DateTime.now().millisecondsSinceEpoch,
-            'updatedAt': FieldValue.serverTimestamp(),
-            'weatherDistrict': cropDistrict,
-            'weatherTemp': weather.temp,
-            'weatherRainProb': weather.rainProb,
-            'weatherCondition': weather.condition,
-          });
-
-          debugPrint("Background Sync: Updated crop $cropName ($userId)");
+        // এক্সপায়ারি চেক: মেয়াদোত্তীর্ণ ফসল স্কিপ
+        final expRaw = data['expiryDate'];
+        DateTime? expDate;
+        if (expRaw is Timestamp) {
+          expDate = expRaw.toDate();
+        } else if (expRaw is DateTime) {
+          expDate = expRaw;
         }
+        if (expDate != null && now.isAfter(expDate)) {
+          continue;
+        }
+
+        // ১ ঘণ্টার ডিফারেন্স যাচাই (Timestamp check)
+        final lastUpdatedRaw = data['last_updated'] ?? data['updatedAt'] ?? data['lastAiCheck'];
+        DateTime? lastUpdatedTime;
+        if (lastUpdatedRaw is Timestamp) {
+          lastUpdatedTime = lastUpdatedRaw.toDate();
+        } else if (lastUpdatedRaw is DateTime) {
+          lastUpdatedTime = lastUpdatedRaw;
+        } else if (data['last_updated_ms'] is num) {
+          lastUpdatedTime = DateTime.fromMillisecondsSinceEpoch((data['last_updated_ms'] as num).toInt());
+        } else if (data['createdAt'] is Timestamp) {
+          lastUpdatedTime = (data['createdAt'] as Timestamp).toDate();
+        }
+
+        final int diffMinutes = lastUpdatedTime != null ? now.difference(lastUpdatedTime).inMinutes : 999;
+        if (diffMinutes < 60) {
+          continue; // ৬০ মিনিটের কম হলে কোনো এপিআই কল হবে না
+        }
+
+        // ১ ঘণ্টা পার হলে ব্যাকগ্রাউন্ডেই Weather ও Gemini API কল
+        final cropDistrict = (data['weatherDistrict'] as String? ?? userDistrict).replaceAll(' জেলা', '');
+        final weather = await _fetchBackgroundWeather(cropDistrict);
+
+        final cropName = (data['cropName'] as String? ?? '').trim();
+        final cropAge = (data['cropAge'] as String? ?? '').trim();
+        final cropDetails = (data['cropDetails'] as String? ?? '').trim();
+
+        final aiResult = await _deepAnalyzeWithGemini(
+          cropName: cropName,
+          cropAge: cropAge,
+          cropDetails: cropDetails,
+          temp: weather.temp,
+          rainProb: weather.rainProb,
+        );
+
+        await cropDoc.reference.update({
+          'aiAdvice': aiResult.advice,
+          'aiStatus': aiResult.status,
+          'medicine_info': aiResult.medicineInfo,
+          'medicineInfo': aiResult.medicineInfo,
+          'medicine_suggestion': aiResult.medicineInfo,
+          'medicineSuggestion': aiResult.medicineInfo,
+          'last_updated': FieldValue.serverTimestamp(),
+          'last_updated_ms': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': FieldValue.serverTimestamp(),
+          'weatherDistrict': cropDistrict,
+          'weatherTemp': weather.temp,
+          'weatherRainProb': weather.rainProb,
+          'weatherCondition': weather.condition,
+        });
+
+        debugPrint("Background Sync: Updated crop $cropName ($userId)");
       }
     } catch (e) {
       debugPrint("performHourlySync exception: $e");

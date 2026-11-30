@@ -12,16 +12,28 @@ class CommunityProvider extends ChangeNotifier {
   bool _isPosting = false;
   String? _errorMessage;
 
+  // Read Optimization: প্রতি রিবিল্ডে যেন নতুন Stream তৈরি না হয়ে রিসোর্স অপচয় না করে
+  Stream<List<CommunityPostModel>>? _cachedPostsStream;
+  final Map<String, Stream<List<CommentModel>>> _cachedCommentsStreams = {};
+
   CommunityProvider(this._firestoreService);
 
   bool get isPosting => _isPosting;
   String? get errorMessage => _errorMessage;
 
   Stream<List<CommunityPostModel>> get postsStream =>
-      _firestoreService.getCommunityPostsStream();
+      _cachedPostsStream ??= _firestoreService.getCommunityPostsStream().asBroadcastStream();
 
   Stream<List<CommentModel>> getCommentsStream(String postId) =>
-      _firestoreService.getCommentsStream(postId);
+      _cachedCommentsStreams.putIfAbsent(
+        postId,
+        () => _firestoreService.getCommentsStream(postId).asBroadcastStream(),
+      );
+
+  void refreshPostsStream() {
+    _cachedPostsStream = _firestoreService.getCommunityPostsStream().asBroadcastStream();
+    notifyListeners();
+  }
 
   Future<bool> createPost({
     required String authorId,

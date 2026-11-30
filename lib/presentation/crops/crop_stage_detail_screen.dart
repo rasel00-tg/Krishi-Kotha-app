@@ -6,6 +6,8 @@ import '../../core/widgets/custom_app_bar.dart';
 import '../../data/models/crop_model.dart';
 
 class CropStageDetailScreen extends StatelessWidget {
+  static final Map<String, Stream<DocumentSnapshot<Map<String, dynamic>>>> _stageStreamCache = {};
+
   final String cropId;
   final String cropName;
   final String? stageTitle;
@@ -69,7 +71,10 @@ class CropStageDetailScreen extends StatelessWidget {
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: cropId.isNotEmpty
-            ? FirebaseFirestore.instance.collection('crops').doc(cropId).snapshots()
+            ? _stageStreamCache.putIfAbsent(
+                cropId,
+                () => FirebaseFirestore.instance.collection('crops').doc(cropId).snapshots().asBroadcastStream(),
+              )
             : const Stream.empty(),
         builder: (context, snapshot) {
           String activeTitle = defaultTitle;

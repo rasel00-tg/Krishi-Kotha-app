@@ -76,8 +76,13 @@ class SupportProvider extends ChangeNotifier {
     return false;
   }
 
+  final Map<String, Stream<List<SupportTicketModel>>> _cachedTicketsStreams = {};
+
   Stream<List<SupportTicketModel>> getUserTicketsStream(String userId) {
-    return _firestoreService.getSupportTicketsStream(userId);
+    return _cachedTicketsStreams.putIfAbsent(
+      userId,
+      () => _firestoreService.getSupportTicketsStream(userId).asBroadcastStream(),
+    );
   }
 
   Future<bool> submitTicket({

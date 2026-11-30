@@ -61,7 +61,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Single-Source Control: সমস্ত পপআপ প্রদর্শন শুধুমাত্র Firestore StreamBuilder দ্বারা নিয়ন্ত্রিত হয়।
+    if (state == AppLifecycleState.resumed) {
+      // অ্যাপ থেকে বের হয়ে আবার ঢুকলে স্ক্রোল ছাড়াই তাৎক্ষণিকভাবে শেষ ভ্যালিড ডেটা বজায় থাকবে এবং ব্যাকগ্রাউন্ডে ফ্রেশ ওয়েদার আপডেট হবে
+      try {
+        if (mounted) {
+          context.read<WeatherProvider>().refreshWeatherInBackground();
+        }
+      } catch (_) {}
+    }
   }
 
   /// স্মার্ট পপআপ যাচাই ও প্রদর্শন নিয়ন্ত্রণ
@@ -348,7 +355,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               slivers: [
                 // ৪. স্মুথ স্ক্রলিং ও ফেড-আউট ইফেক্ট (SliverAppBar & FlexibleSpaceBar with Dynamic Opacity & Parallax)
                 SliverAppBar(
-                  expandedHeight: 350.0,
+                  expandedHeight: 425.0,
                   collapsedHeight: 0,
                   toolbarHeight: 0,
                   pinned: false,
@@ -360,8 +367,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     collapseMode: CollapseMode.parallax,
                     background: LayoutBuilder(
                       builder: (context, constraints) {
-                        // স্ক্রল পজিশনের সাথে টপবার ও ওয়েদার কার্ড একসাথে ডাইনামিক্যালি ফেড-আউট হবে
-                        final double progress = ((constraints.maxHeight - 50.0) / (350.0 - 50.0)).clamp(0.0, 1.0);
+                        // কার্ডটির আসল উচ্চতার (425px) সাথে নিখুঁতভাবে সিঙ্ক করা ফেড-আউট (মাঝপথে কোনো ফাঁকা জায়গা তৈরি হবে না)
+                        final double progress = (constraints.maxHeight / 425.0).clamp(0.0, 1.0);
                         return Opacity(
                           opacity: progress,
                           child: SingleChildScrollView(
