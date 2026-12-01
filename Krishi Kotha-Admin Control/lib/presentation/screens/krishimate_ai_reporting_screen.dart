@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -17,14 +19,34 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   late final Stream<QuerySnapshot> _prescriptionsStream;
+  final Map<String, Map<String, dynamic>> _userInfoCache = {};
+  final Set<String> _fetchingUids = {};
 
   @override
   void initState() {
     super.initState();
+    // Missing Composite Index এড়াতে orderBy ছাড়াই নিরাপদ collectionGroup('krishimate_history').limit(50)
     _prescriptionsStream = FirebaseFirestore.instance
-        .collection('disease_prescriptions')
-        .orderBy('created_at', descending: true)
+        .collectionGroup('krishimate_history')
+        .limit(50)
         .snapshots();
+  }
+
+  void _ensureUserCached(String uid) {
+    if (uid.isEmpty || _userInfoCache.containsKey(uid) || _fetchingUids.contains(uid)) return;
+    _fetchingUids.add(uid);
+    FirebaseFirestore.instance.collection('users').doc(uid).get().then((doc) {
+      if (doc.exists && doc.data() != null) {
+        _userInfoCache[uid] = doc.data()!;
+      } else {
+        _userInfoCache[uid] = {};
+      }
+      _fetchingUids.remove(uid);
+      if (mounted) setState(() {});
+    }).catchError((_) {
+      _userInfoCache[uid] = {};
+      _fetchingUids.remove(uid);
+    });
   }
 
   @override
@@ -82,16 +104,157 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
     return dt.isAfter(startOfToday);
   }
 
+  String _resolveImage(Map<String, dynamic> data) {
+    final raw = (data['imageUrl'] ??
+            data['image_url'] ??
+            data['image'] ??
+            data['photoUrl'] ??
+            data['attachmentUrl'] ??
+            data['user_image_thumb'] ??
+            '')
+        .toString()
+        .trim();
+    if (raw.startsWith('http') || raw.startsWith('data:image')) return raw;
+    return '';
+  }
+
+  String _resolveAnswer(Map<String, dynamic> data) {
+    final direct = (data['answer'] ??
+            data['response'] ??
+            data['aiResponse'] ??
+            data['reply'] ??
+            data['solution'] ??
+            '')
+        .toString()
+        .trim();
+    if (direct.isNotEmpty) return direct;
+    final causes = data['causes_and_symptoms'];
+    if (causes is List && causes.isNotEmpty) {
+      return causes.map((e) => e.toString()).join('\n');
+    }
+    return (data['disease_name'] ?? data['title'] ?? '').toString().trim();
+  }
+
+  String _resolveUserFeedback(Map<String, dynamic> data, String answerText) {
+    final fbText = (data['userFeedback'] ??
+            data['feedbackText'] ??
+            data['feedbackComment'] ??
+            (data['feedback'] != null && data['feedback'].toString().trim() != answerText
+                ? data['feedback']
+                : '') ??
+            '')
+        .toString()
+        .trim();
+    final String likedStr = (data['isHelpful'] == true || data['liked'] == true)
+        ? 'ভালো লেগেছে 👍'
+        : ((data['isHelpful'] == false || data['liked'] == false) ? 'অসন্তুষ্ট 👎' : '');
+    final String ratingStr = data['rating'] != null ? 'রেটিং: ${data['rating']}' : '';
+    return [likedStr, ratingStr, fbText].where((e) => e.isNotEmpty).join(' • ');
+  }
+
+  Widget _buildResolvedImageWidget(
+    String imgStr, {
+    double? width,
+    double? height,
+    BoxFit fit = BoxFit.cover,
+  }) {
+    if (imgStr.startsWith('data:image')) {
+      try {
+        final parts = imgStr.split(',');
+        final Uint8List bytes = base64Decode(parts.length > 1 ? parts[1] : parts[0]);
+        return Image.memory(
+          bytes,
+          width: width,
+          height: height,
+          fit: fit,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        );
+      } catch (_) {
+        return const SizedBox.shrink();
+      }
+    }
+    return Image.network(
+      imgStr,
+      width: width,
+      height: height,
+      fit: fit,
+      loadingBuilder: (ctx, child, progress) {
+        if (progress == null) return child;
+        return Container(
+          width: width,
+          height: height,
+          color: const Color(0xFFF1F5F9),
+          alignment: Alignment.center,
+          child: const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2, color: AdminColors.primary),
+          ),
+        );
+      },
+      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+    );
+  }
+
+  void _showFullImagePreview(BuildContext context, String imgStr) {
+    if (imgStr.isEmpty) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 600),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'আপলোডকৃত ছবির পূর্ণ প্রিভিউ',
+                      style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: _buildResolvedImageWidget(imgStr, fit: BoxFit.contain),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openDetailDialog(BuildContext context, Map<String, dynamic> data) {
-    final plantName = data['plant_name']?.toString() ?? 'অজ্ঞাত ফসল';
-    final diseaseName = data['disease_name']?.toString() ?? 'অজ্ঞাত রোগ';
-    final userQuery = data['user_query']?.toString() ?? data['user_symptoms']?.toString() ?? 'কোনো লক্ষণ উল্লেখ নেই';
-    final imageUrl = data['image_url']?.toString() ?? data['user_image_thumb']?.toString();
+    final plantName = data['plant_name']?.toString() ?? data['category']?.toString() ?? 'সাধারণ কৃষি';
+    final diseaseName = data['disease_name']?.toString() ?? data['title']?.toString() ?? 'KrishiMate AI পরামর্শ';
+    final userQuery = data['question']?.toString() ?? data['user_query']?.toString() ?? data['user_symptoms']?.toString() ?? 'কোনো লক্ষণ উল্লেখ নেই';
+    final imageUrl = _resolveImage(data);
+    final answerText = _resolveAnswer(data);
+    final userFeedback = _resolveUserFeedback(data, answerText);
     final confidence = data['confidence']?.toString() ?? '${data['confidence_percentage'] ?? 0}%';
     final isDeletedByUser = data['isDeletedByUser'] == true;
-    final userPhone = data['user_phone']?.toString() ?? 'গেস্ট ইউজার';
-    final userName = data['user_name']?.toString();
-    final timeStr = _formatDateTime(data['created_at']);
+    final userPhone = data['userPhone']?.toString() ?? data['user_phone']?.toString() ?? 'গেস্ট ইউজার';
+    final userName = data['userName']?.toString() ?? data['user_name']?.toString();
+    final userDistrict = data['userDistrict']?.toString() ?? data['user_district']?.toString() ?? '';
+    final timeStr = _formatDateTime(data['createdAt'] ?? data['created_at']);
 
     List<String> getList(String key) {
       final raw = data[key];
@@ -284,30 +447,74 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
                       ),
                       const SizedBox(height: 16),
 
-                      // Cloudflare R2 Uploaded Plant Image
-                      if (imageUrl != null && imageUrl.isNotEmpty) ...[
+                      // AI Answer / Response
+                      if (answerText.isNotEmpty) ...[
                         const Text(
-                          'ক্লাউডফ্লেয়ার R2-তে সংরক্ষিত আক্রান্ত উদ্ভিদের ছবি:',
+                          'KrishiMate AI-এর উত্তর / পরামর্শ:',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF1B5E20)),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F8E9),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFC8E6C9)),
+                          ),
+                          child: Text(
+                            answerText,
+                            style: const TextStyle(fontSize: 13.5, color: Color(0xFF1E293B), height: 1.45),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // User Feedback / Rating
+                      if (userFeedback.isNotEmpty) ...[
+                        const Text(
+                          'ব্যবহারকারীর ফিডব্যাক:',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8)),
+                        ),
+                        const SizedBox(height: 6),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFBFDBFE)),
+                          ),
+                          child: Text(
+                            userFeedback,
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFF1E3A8A)),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // Cloudflare R2 / Base64 Uploaded Plant Image (Click to Preview Full)
+                      if (imageUrl.isNotEmpty) ...[
+                        const Text(
+                          'সংযুক্ত উদ্ভিদের ছবি (ক্লিক করে বড় করুন):',
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AdminColors.textPrimary),
                         ),
                         const SizedBox(height: 8),
-                        ClipRRect(
+                        InkWell(
+                          onTap: () => _showFullImagePreview(context, imageUrl),
                           borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              border: Border.all(color: AdminColors.border),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Image.network(
-                              imageUrl,
-                              height: 240,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Container(
-                                height: 120,
-                                color: Colors.grey.shade100,
-                                alignment: Alignment.center,
-                                child: const Text('ছবি লোড করা সম্ভব হয়নি', style: TextStyle(color: Colors.grey)),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                border: Border.all(color: AdminColors.border),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: _buildResolvedImageWidget(
+                                imageUrl,
+                                height: 240,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
                               ),
                             ),
                           ),
@@ -443,9 +650,9 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
       stream: _prescriptionsStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          // Fallback without orderBy if Firestore index is required
+          // Fallback stream
           return StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance.collection('disease_prescriptions').snapshots(),
+            stream: FirebaseFirestore.instance.collectionGroup('krishimate_history').limit(50).snapshots(),
             builder: (ctx, fallbackSnap) {
               if (fallbackSnap.connectionState == ConnectionState.waiting && !fallbackSnap.hasData) {
                 return const AdminLoadingIndicator(message: 'তথ্য লোডিং হচ্ছে.....');
@@ -466,20 +673,48 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
   }
 
   Widget _buildContent(List<QueryDocumentSnapshot> rawDocs, bool isMobile) {
-    // 1. Process documents into Maps
+    // 1. Process documents into Maps + resolve uid from doc.reference.parent.parent.id + user cache
+    int extractMs(Map<String, dynamic> m) {
+      final ts = m['createdAt'] ?? m['timestamp'] ?? m['created_at'] ?? m['createdAtMs'];
+      if (ts is Timestamp) return ts.millisecondsSinceEpoch;
+      if (ts is int) return ts;
+      if (ts is num) return ts.toInt();
+      if (ts is String) return DateTime.tryParse(ts)?.millisecondsSinceEpoch ?? 0;
+      return 0;
+    }
+
     final allList = rawDocs.map((doc) {
-      final map = doc.data() as Map<String, dynamic>;
+      final map = Map<String, dynamic>.from(doc.data() as Map<String, dynamic>);
       map['doc_id'] = doc.id;
+      final uid = doc.reference.parent.parent?.id ?? (map['userId'] ?? map['user_id'] ?? '').toString();
+      map['resolved_uid'] = uid;
+
+      final cachedUser = uid.isNotEmpty ? _userInfoCache[uid] : null;
+      final uName = (map['userName'] ?? map['user_name'] ?? cachedUser?['name'] ?? '').toString().trim();
+      final uEmail = (map['userEmail'] ?? map['user_email'] ?? cachedUser?['email'] ?? '').toString().trim();
+      final uPhone = (map['userPhone'] ?? map['user_phone'] ?? cachedUser?['phone'] ?? '').toString().trim();
+      final uDist = (map['userDistrict'] ?? map['user_district'] ?? cachedUser?['district'] ?? '').toString().trim();
+      final uAvatar = (map['userAvatar'] ?? map['image_url'] ?? cachedUser?['image_url'] ?? cachedUser?['photo_url'] ?? cachedUser?['photoUrl'] ?? '').toString().trim();
+
+      if (uid.isNotEmpty && cachedUser == null && (uName.isEmpty || uDist.isEmpty || (uEmail.isEmpty && uPhone.isEmpty))) {
+        _ensureUserCached(uid);
+      }
+
+      map['resolved_name'] = uName.isNotEmpty ? uName : 'কৃষক ভাই';
+      map['resolved_email'] = uEmail;
+      map['resolved_phone'] = uPhone.isNotEmpty ? uPhone : 'গেস্ট ইউজার';
+      map['resolved_district'] = uDist;
+      map['resolved_avatar'] = uAvatar;
       return map;
-    }).toList();
+    }).toList()
+      ..sort((a, b) => extractMs(b).compareTo(extractMs(a)));
 
     // 2. Calculate Today's Successful Questions Metric
-    // Counting logic: today (since 00:00:00), successful agricultural questions (exclude non-agri / invalid plant)
     final todaySuccessList = allList.where((item) {
       final isNonAgri = item['is_non_agri'] == true || item['isNonAgri'] == true;
       final isNotPlant = item['is_not_plant_image'] == true || item['isNotPlantImage'] == true;
       if (isNonAgri || isNotPlant) return false;
-      return _isCreatedToday(item['created_at']);
+      return _isCreatedToday(item['createdAt'] ?? item['timestamp'] ?? item['created_at']);
     }).toList();
 
     final todaySuccessCount = todaySuccessList.length;
@@ -487,15 +722,17 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
     final deletedCount = allList.where((item) => item['isDeletedByUser'] == true).length;
     final activeCount = totalConsultations - deletedCount;
 
-    // 3. Search Filtering (Mobile or Email)
+    // 3. Search Filtering (Mobile, Email, Name, District, Question, Crop)
     final filteredList = allList.where((item) {
       if (_searchQuery.isEmpty) return true;
       final q = _searchQuery.toLowerCase().trim();
-      final phone = (item['user_phone'] ?? '').toString().toLowerCase();
-      final email = (item['user_email'] ?? '').toString().toLowerCase();
-      final name = (item['user_name'] ?? '').toString().toLowerCase();
-      final crop = (item['plant_name'] ?? '').toString().toLowerCase();
-      return phone.contains(q) || email.contains(q) || name.contains(q) || crop.contains(q);
+      final phone = (item['resolved_phone'] ?? '').toString().toLowerCase();
+      final email = (item['resolved_email'] ?? '').toString().toLowerCase();
+      final name = (item['resolved_name'] ?? '').toString().toLowerCase();
+      final dist = (item['resolved_district'] ?? '').toString().toLowerCase();
+      final crop = (item['plant_name'] ?? item['category'] ?? '').toString().toLowerCase();
+      final question = (item['question'] ?? item['user_query'] ?? '').toString().toLowerCase();
+      return phone.contains(q) || email.contains(q) || name.contains(q) || dist.contains(q) || crop.contains(q) || question.contains(q);
     }).toList();
 
     return SingleChildScrollView(
@@ -745,11 +982,16 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
                       ],
                       rows: filteredList.map((item) {
                         final isDeleted = item['isDeletedByUser'] == true;
-                        final plant = item['plant_name']?.toString() ?? 'অজ্ঞাত ফসল';
-                        final disease = item['disease_name']?.toString() ?? 'অজ্ঞাত রোগ';
-                        final phone = item['user_phone']?.toString() ?? 'গেস্ট ইউজার';
-                        final email = item['user_email']?.toString() ?? '';
-                        final time = _formatDateTime(item['created_at']);
+                        final plant = item['plant_name']?.toString() ?? item['category']?.toString() ?? 'সাধারণ কৃষি';
+                        final question = (item['question'] ?? item['user_query'] ?? item['user_symptoms'] ?? '').toString().trim();
+                        final answerText = _resolveAnswer(item);
+                        final userFeedback = _resolveUserFeedback(item, answerText);
+                        final imgUrl = _resolveImage(item);
+                        final uName = item['resolved_name']?.toString() ?? 'কৃষক ভাই';
+                        final phone = item['resolved_phone']?.toString() ?? 'গেস্ট ইউজার';
+                        final email = item['resolved_email']?.toString() ?? '';
+                        final dist = item['resolved_district']?.toString() ?? '';
+                        final time = _formatDateTime(item['createdAt'] ?? item['timestamp'] ?? item['created_at']);
 
                         return DataRow(
                           cells: [
@@ -760,14 +1002,13 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    phone,
-                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AdminColors.textPrimary),
+                                    uName,
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AdminColors.textPrimary),
                                   ),
-                                  if (email.isNotEmpty)
-                                    Text(
-                                      email,
-                                      style: const TextStyle(fontSize: 11, color: AdminColors.textMuted),
-                                    ),
+                                  Text(
+                                    '${email.isNotEmpty ? email : phone}${dist.isNotEmpty ? ' • $dist' : ''}',
+                                    style: const TextStyle(fontSize: 11, color: AdminColors.textMuted),
+                                  ),
                                 ],
                               ),
                             ),
@@ -787,12 +1028,49 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
                             ),
                             DataCell(
                               ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 220),
-                                child: Text(
-                                  disease,
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AdminColors.textPrimary),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                constraints: const BoxConstraints(maxWidth: 260),
+                                child: Row(
+                                  children: [
+                                    if (imgUrl.isNotEmpty) ...[
+                                      InkWell(
+                                        onTap: () => _showFullImagePreview(context, imgUrl),
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(8),
+                                          child: _buildResolvedImageWidget(imgUrl, width: 40, height: 40, fit: BoxFit.cover),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          if (question.isNotEmpty)
+                                            Text(
+                                              'প্রশ্ন: $question',
+                                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          Text(
+                                            'উত্তর: $answerText',
+                                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF1B5E20)),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          if (userFeedback.isNotEmpty)
+                                            Text(
+                                              'ফিডব্যাক: $userFeedback',
+                                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8)),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -819,7 +1097,7 @@ class _KrishiMateAiReportingScreenState extends State<KrishiMateAiReportingScree
                                     ),
                                     const SizedBox(width: 5),
                                     Text(
-                                      isDeleted ? 'ব্যবহারকারী কর্তৃক ডিলিটকৃত' : 'সক্রিয়',
+                                      isDeleted ? 'ইউজার ডিলিট করেছে' : 'সক্রিয়',
                                       style: TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,

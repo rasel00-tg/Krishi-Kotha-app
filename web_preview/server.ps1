@@ -16,7 +16,19 @@ try {
 
 $webDir = $PSScriptRoot
 
-# Load .env from Admin Control if available
+# Load .env from Root and Admin Control if available
+$rootEnvPath = Join-Path (Split-Path $webDir -Parent) ".env"
+if (Test-Path $rootEnvPath) {
+    Get-Content $rootEnvPath | ForEach-Object {
+        $line = $_.Trim()
+        if (-not [string]::IsNullOrWhiteSpace($line) -and -not $line.StartsWith("#")) {
+            $parts = $line.Split("=", 2)
+            if ($parts.Length -eq 2) {
+                [System.Environment]::SetEnvironmentVariable($parts[0].Trim(), $parts[1].Trim())
+            }
+        }
+    }
+}
 $adminEnvPath = Join-Path (Split-Path $webDir -Parent) "Krishi Kotha-Admin Control\.env"
 if (Test-Path $adminEnvPath) {
     Get-Content $adminEnvPath | ForEach-Object {
@@ -182,6 +194,56 @@ while ($listener.IsListening) {
                     $response.OutputStream.Close()
                     continue
                 }
+            }
+        }
+
+        # 0. API: Secure WeatherAPI.com Backend Proxy
+        if ($localPath -eq "/api/weather" -and $request.HttpMethod -eq "GET") {
+            try {
+                $lat = $request.QueryString["lat"]
+                $lon = $request.QueryString["lon"]
+                $latNum = 0.0; $lonNum = 0.0
+                if (-not [double]::TryParse($lat, [ref]$latNum) -or -not [double]::TryParse($lon, [ref]$lonNum)) {
+                    $errBytes = [System.Text.Encoding]::UTF8.GetBytes((@{ error = "Valid lat and lon are required" } | ConvertTo-Json))
+                    $response.ContentType = "application/json; charset=utf-8"
+                    $response.StatusCode = 400
+                    $response.ContentLength64 = $errBytes.Length
+                    $response.OutputStream.Write($errBytes, 0, $errBytes.Length)
+                    $response.OutputStream.Close()
+                    continue
+                }
+
+                $weatherApiKey = [System.Environment]::GetEnvironmentVariable("WEATHER_API_KEY")
+                if ([string]::IsNullOrWhiteSpace($weatherApiKey) -or $weatherApiKey -eq "YOUR_WEATHER_API_KEY") {
+                    $errBytes = [System.Text.Encoding]::UTF8.GetBytes((@{ error = "WEATHER_API_KEY not configured on backend" } | ConvertTo-Json))
+                    $response.ContentType = "application/json; charset=utf-8"
+                    $response.StatusCode = 503
+                    $response.ContentLength64 = $errBytes.Length
+                    $response.OutputStream.Write($errBytes, 0, $errBytes.Length)
+                    $response.OutputStream.Close()
+                    continue
+                }
+
+                $weatherUrl = "https://api.weatherapi.com/v1/forecast.json?key=$([System.Uri]::EscapeDataString($weatherApiKey))&q=$latNum,$lonNum&days=5&aqi=no&alerts=yes&lang=bn"
+                $wc = New-Object System.Net.WebClient
+                $wc.Encoding = [System.Text.Encoding]::UTF8
+                $weatherJson = $wc.DownloadString($weatherUrl)
+                $weatherBytes = [System.Text.Encoding]::UTF8.GetBytes($weatherJson)
+
+                $response.ContentType = "application/json; charset=utf-8"
+                $response.StatusCode = 200
+                $response.ContentLength64 = $weatherBytes.Length
+                $response.OutputStream.Write($weatherBytes, 0, $weatherBytes.Length)
+                $response.OutputStream.Close()
+                continue
+            } catch {
+                $errBytes = [System.Text.Encoding]::UTF8.GetBytes((@{ error = "WeatherAPI upstream error" } | ConvertTo-Json))
+                $response.ContentType = "application/json; charset=utf-8"
+                $response.StatusCode = 502
+                $response.ContentLength64 = $errBytes.Length
+                $response.OutputStream.Write($errBytes, 0, $errBytes.Length)
+                $response.OutputStream.Close()
+                continue
             }
         }
 

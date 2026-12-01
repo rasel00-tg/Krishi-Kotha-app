@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/admin_colors.dart';
 import '../../core/constants/bangladesh_locations.dart';
@@ -26,8 +27,9 @@ class _ChartSliceData {
 
 class DashboardScreen extends StatefulWidget {
   final Function(int) onNavigate;
+  final ValueChanged<double>? onHeaderOpacityChanged;
 
-  const DashboardScreen({super.key, required this.onNavigate});
+  const DashboardScreen({super.key, required this.onNavigate, this.onHeaderOpacityChanged});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -38,7 +40,6 @@ class _DashboardScreenState extends State<DashboardScreen>
   late final Stream<List<AdminUserModel>> _usersStream;
   late final Stream<List<AdminMarketPriceModel>> _marketPricesStream;
   late final Stream<List<AdminCropModel>> _cropsStream;
-  late final Stream<List<AdminNotificationModel>> _notificationsStream;
   late final Stream<List<AdminSupportTicketModel>> _supportTicketsStream;
 
   late final ScrollController _scrollController;
@@ -51,6 +52,10 @@ class _DashboardScreenState extends State<DashboardScreen>
   // District filter for Active Accounts
   String _selectedDistrict = 'সকল জেলা';
 
+  // User growth chart filter & tooltip state
+  int _userGrowthMonths = 6;
+  int? _selectedGrowthPointIndex;
+
   // Interactive tooltip tracking for circular chart
   int? _hoveredSliceIndex;
   Offset? _hoverPosition;
@@ -61,7 +66,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     _usersStream = AdminFirestoreService.instance.getUsersStream();
     _marketPricesStream = AdminFirestoreService.instance.getMarketPricesStream();
     _cropsStream = AdminFirestoreService.instance.getCropsStream();
-    _notificationsStream = AdminFirestoreService.instance.getNotificationsStream();
     _supportTicketsStream = AdminFirestoreService.instance.getSupportTicketsStream();
 
     _scrollController = ScrollController();
@@ -95,6 +99,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       setState(() {
         _topbarOpacity = newOpacity;
       });
+      widget.onHeaderOpacityChanged?.call(newOpacity);
     }
   }
 
@@ -232,15 +237,6 @@ class _DashboardScreenState extends State<DashboardScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ১. Topbar with Scroll Fade Effect
-          if (_topbarOpacity > 0.01) ...[
-            Opacity(
-              opacity: _topbarOpacity,
-              child: _buildWelcomeBanner(context, isMobile),
-            ),
-            SizedBox(height: 24 * _topbarOpacity),
-          ],
-
           // ২. Merged Single View: Vibrant Summary Cards with District Filter
           // ("একটিভ একাউন্ট" ও "নিবন্ধিত কৃষক" কোনো ট্যাব ছাড়া একত্রিত একক ভিউতে পাশাপাশি)
           StreamBuilder<List<AdminUserModel>>(
@@ -254,7 +250,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
           const SizedBox(height: 26),
 
-          // ৪ & ৫. Middle Section: Animated Circular Chart & Support & Communication Card
+          // ৪ & ৫. Middle Section: Compact User Growth Donut Overview & Support & Communication Card
           StreamBuilder<List<AdminUserModel>>(
             stream: _usersStream,
             builder: (context, userSnapshot) {
@@ -265,10 +261,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // ৪. Animated Circular/Doughnut Chart with Interactive Tooltips
+                    // ৪. Compact User Growth Overview (Animated Donut Chart)
                     Expanded(
                       flex: 7,
-                      child: _buildAnimatedCircularChartCard(users, isUsersLoading, isMobile),
+                      child: _buildUserGrowthAnalyticsCard(users, isUsersLoading, isMobile),
                     ),
                     const SizedBox(width: 22),
                     // ৫. Support & Communication Card (onTap routes to index 6)
@@ -282,7 +278,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildAnimatedCircularChartCard(users, isUsersLoading, isMobile),
+                    _buildUserGrowthAnalyticsCard(users, isUsersLoading, isMobile),
                     const SizedBox(height: 22),
                     _buildSupportCommunicationCard(context),
                   ],
@@ -290,128 +286,155 @@ class _DashboardScreenState extends State<DashboardScreen>
               }
             },
           ),
-
-          const SizedBox(height: 28),
-
-          // ৬. গোছানো টেবিল লেআউট (Neat Table Layout - Recent Notifications & Live Market Prices)
-          if (isMobile) ...[
-            _buildLiveNotificationsTableCard(),
-            const SizedBox(height: 22),
-            _buildLiveMarketPricesTableCard(),
-          ] else ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _buildLiveNotificationsTableCard()),
-                const SizedBox(width: 22),
-                Expanded(child: _buildLiveMarketPricesTableCard()),
-              ],
-            ),
-          ],
         ],
       ),
     );
   }
 
-  // ==================== ১. TOPBAR (SCROLL FADE EFFECT) ====================
-  Widget _buildWelcomeBanner(BuildContext context, bool isMobile) {
+  // ==================== ১. COMPACT COLORFUL ADMIN PROFILE WELCOME SECTION ====================
+  Widget _buildWelcomeBanner(BuildContext context, bool isMobile, [List<AdminUserModel> users = const []]) {
+    final authUser = FirebaseAuth.instance.currentUser;
+    AdminUserModel? adminDoc;
+    if (authUser != null) {
+      final authEmail = (authUser.email ?? '').toLowerCase().trim();
+      for (final u in users) {
+        if (u.uid == authUser.uid || (authEmail.isNotEmpty && u.email.toLowerCase().trim() == authEmail)) {
+          adminDoc = u;
+          break;
+        }
+      }
+    }
+
+    final adminName = (adminDoc != null && adminDoc.name.trim().isNotEmpty)
+        ? adminDoc.name.trim()
+        : ((authUser?.displayName ?? '').trim().isNotEmpty ? authUser!.displayName!.trim() : 'এডমিন অফিসার');
+
+    final rawOcc = (adminDoc?.occupation ?? '').trim();
+    final adminDesignation = (rawOcc.isNotEmpty && rawOcc != 'কৃষক') ? rawOcc : 'সুপার এডমিন';
+
+    final photoUrl = (adminDoc?.photoUrl ?? '').trim().isNotEmpty
+        ? adminDoc!.photoUrl!.trim()
+        : (authUser?.photoURL ?? '').trim();
+
+    final initial = adminName.isNotEmpty ? adminName.characters.first.toUpperCase() : 'এ';
+
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 18 : 28,
-        vertical: isMobile ? 18 : 22,
+        horizontal: isMobile ? 16 : 24,
+        vertical: isMobile ? 14 : 16,
       ),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF162D1A), Color(0xFF1B5E20), Color(0xFF2E7D32)],
+          colors: [Color(0xFF065F46), Color(0xFF059669), Color(0xFF0D9488)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withOpacity(0.18)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x351B5E20),
-            blurRadius: 18,
-            offset: Offset(0, 6),
+            color: Color(0x38059669),
+            blurRadius: 20,
+            offset: Offset(0, 8),
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Live system badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.18),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white.withOpacity(0.25)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF69F0AE),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'লাইভ সিস্টেম কানেক্টেড',
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.95),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                Text(
-                  'কৃষি কথা এডমিন ড্যাশবোর্ডে স্বাগতম',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isMobile ? 20 : 25,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'কৃষি কথা ডিজিটাল কৃষি প্ল্যাটফর্মের সামগ্রিক কার্যক্রম, কৃষক একাউন্ট মনিটরিং ও রিয়েল-টাইম তথ্য নিয়ন্ত্রণ কেন্দ্র।',
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.90),
-                    fontSize: isMobile ? 12.5 : 13.5,
-                    height: 1.4,
-                  ),
-                ),
-              ],
+          Text(
+            'কৃষি কথা এডমিন প্যানেলে স্বাগতম',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: isMobile ? 18.5 : 21,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
             ),
           ),
-          if (!isMobile) ...[
-            const SizedBox(width: 20),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withOpacity(0.2)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Container(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withOpacity(0.20),
+                  border: Border.all(color: Colors.white.withOpacity(0.82), width: 2.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.18),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: ClipOval(
+                  child: photoUrl.isNotEmpty
+                      ? Image.network(
+                          photoUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Center(
+                            child: Text(
+                              initial,
+                              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        )
+                      : Center(
+                          child: Text(
+                            initial,
+                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                ),
               ),
-              child: const Icon(
-                Icons.dashboard_customize_rounded,
-                color: Colors.white,
-                size: 38,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      adminName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        height: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.white.withOpacity(0.28)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.verified_user_rounded, size: 12, color: Color(0xFFECFDF5)),
+                          const SizedBox(width: 5),
+                          Text(
+                            adminDesignation,
+                            style: const TextStyle(
+                              color: Color(0xFFECFDF5),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ],
       ),
     );
@@ -426,11 +449,8 @@ class _DashboardScreenState extends State<DashboardScreen>
         ? allUsers
         : allUsers.where((u) => _isUserInDistrict(u, _selectedDistrict)).toList();
 
-    // Active accounts count in the filtered set
-    final activeCount = filteredUsers.where((u) {
-      final status = u.status.toLowerCase().trim();
-      return status == 'active' || status.isEmpty;
-    }).length;
+    // Active accounts count in the filtered set (সকল নন-ব্লকড/নন-ডিলিটেড ইউজার)
+    final activeCount = filteredUsers.where((u) => u.isActiveAccount).length;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -457,6 +477,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 totalFiltered: filteredUsers.length,
                 totalAll: allUsers.length,
                 districts: districts,
+                allUsers: allUsers,
                 isLoading: isLoading,
               ),
             ),
@@ -511,37 +532,44 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  /// Card 1: Active Accounts with District Filter Dropdown (menuMaxHeight expanded)
+  /// Card 1: Active Accounts with District Filter Dropdown & District Breakdown Popup on Tap
   Widget _buildActiveAccountSummaryCard({
     required BuildContext context,
     required int activeCount,
     required int totalFiltered,
     required int totalAll,
     required List<String> districts,
+    required List<AdminUserModel> allUsers,
     required bool isLoading,
   }) {
     final activePercentage = totalFiltered > 0
         ? ((activeCount / totalFiltered) * 100).round()
         : 0;
 
-    return Container(
-      constraints: const BoxConstraints(minHeight: 140),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1E3C72), Color(0xFF2A5298)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: () => _showDistrictBreakdownDialog(context, allUsers),
         borderRadius: BorderRadius.circular(16),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x3D1E3C72),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF1E3C72), Color(0xFF2A5298)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x3D1E3C72),
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
+            ],
           ),
-        ],
-      ),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -654,7 +682,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       textBaseline: TextBaseline.alphabetic,
                       children: [
                         Text(
-                          _toBn(activeCount),
+                          activeCount.toString(),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 30,
@@ -724,6 +752,161 @@ class _DashboardScreenState extends State<DashboardScreen>
             ],
           ),
         ],
+      ),
+        ),
+      ),
+    );
+  }
+
+  /// জেলা ভিত্তিক একটিভ একাউন্ট পপআপ ডায়ালগ (Global Popup Standard)
+  void _showDistrictBreakdownDialog(BuildContext context, List<AdminUserModel> allUsers) {
+    final activeUsers = allUsers.where((u) => u.isActiveAccount).toList();
+    final Map<String, int> districtCounts = {};
+
+    for (final u in activeUsers) {
+      final clean = u.district.trim().replaceAll(' জেলা', '').trim();
+      final key = clean.isEmpty ? 'অনির্ধারিত' : clean;
+      districtCounts[key] = (districtCounts[key] ?? 0) + 1;
+    }
+
+    final sortedEntries = districtCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    showDialog(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // কালারিং হেডিং বার + ক্লোজ × বাটন
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF1E3C72), Color(0xFF2A5298)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.location_city_rounded, color: Colors.white, size: 22),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'জেলা ভিত্তিক একটিভ একাউন্ট',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white, size: 22),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      tooltip: 'বন্ধ করুন',
+                    ),
+                  ],
+                ),
+              ),
+
+              // মোট একটিভ একাউন্ট সামারি বার
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                color: const Color(0xFFF1F5F9),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'মোট একটিভ একাউন্ট',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF334155),
+                      ),
+                    ),
+                    Text(
+                      '${activeUsers.length} জন',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF1E3C72),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // জেলা ভিত্তিক তালিকা
+              Flexible(
+                child: sortedEntries.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.all(28),
+                        child: Text(
+                          'কোনো একটিভ একাউন্ট পাওয়া যায়নি',
+                          style: TextStyle(fontSize: 14, color: Color(0xFF64748B)),
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        itemCount: sortedEntries.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                        itemBuilder: (context, index) {
+                          final entry = sortedEntries[index];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.location_on_rounded, size: 17, color: Color(0xFF2A5298)),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      entry.key,
+                                      style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                                  ),
+                                  child: Text(
+                                    '${entry.value} জন',
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF1E3C72),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1552,253 +1735,443 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  // ==================== ৬. NEAT TABLE LAYOUT: LIVE NOTIFICATIONS ====================
-  Widget _buildLiveNotificationsTableCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AdminColors.border),
-        boxShadow: const [
-          BoxShadow(color: AdminColors.cardShadow, blurRadius: 10, offset: Offset(0, 4)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.notifications_active_rounded, color: Color(0xFFD32F2F), size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'সাম্প্রতিক নোটিফিকেশন (রিয়েল-টাইম)',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AdminColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-                TextButton(
-                  onPressed: () => widget.onNavigate(2),
-                  child: const Text('সব দেখুন'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(color: AdminColors.divider, height: 1),
+  // ==================== ৬. COMPACT USER GROWTH DONUT OVERVIEW (ZERO EXTRA READ) ====================
+  Widget _buildUserGrowthAnalyticsCard(List<AdminUserModel> users, bool isLoading, bool isMobile) {
+    final now = DateTime.now();
+    final currYear = now.year;
+    final currMonth = now.month;
+    final prevDate = DateTime(currYear, currMonth - 1, 1);
+    final periodStart = _userGrowthMonths == 1
+        ? DateTime(currYear, currMonth, 1)
+        : DateTime(currYear, currMonth - (_userGrowthMonths - 1), 1);
 
-          // Table Rows
-          StreamBuilder<List<AdminNotificationModel>>(
-            stream: _notificationsStream,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                return const AdminLoadingIndicator(
-                  message: 'তথ্য লোডিং হচ্ছে.....',
-                  padding: 24,
-                );
-              }
+    int currMonthUsers = 0;
+    int prevMonthUsers = 0;
+    int periodActiveUsers = 0;
+    for (final u in users) {
+      final dt = u.createdAt;
+      if (dt.year == currYear && dt.month == currMonth) {
+        currMonthUsers++;
+      } else if (dt.year == prevDate.year && dt.month == prevDate.month) {
+        prevMonthUsers++;
+      }
+      if (!dt.isBefore(periodStart) && u.isActiveAccount) {
+        periodActiveUsers++;
+      }
+    }
 
-              final list = snapshot.data ?? [];
-              if (list.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(
-                    child: Text('কোনো নোটিফিকেশন পাওয়া যায়নি', style: TextStyle(color: AdminColors.textMuted, fontSize: 13)),
-                  ),
-                );
-              }
+    String badgeText;
+    String shortPctText;
+    Color badgeBg;
+    Color badgeBorder;
+    Color badgeTextColor;
+    Color growthDotColor;
 
-              return ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: list.take(5).length,
-                separatorBuilder: (_, __) => const Divider(color: AdminColors.divider, height: 1),
-                itemBuilder: (context, index) {
-                  final notif = list[index];
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                    leading: CircleAvatar(
-                      radius: 18,
-                      backgroundColor: notif.type == 'alert'
-                          ? AdminColors.alertCritical.withOpacity(0.12)
-                          : AdminColors.primary.withOpacity(0.12),
-                      child: Icon(
-                        notif.type == 'alert' ? Icons.warning_rounded : Icons.info_rounded,
-                        color: notif.type == 'alert' ? AdminColors.alertCritical : AdminColors.primary,
-                        size: 18,
-                      ),
-                    ),
-                    title: Text(
-                      notif.title,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      notif.body,
-                      style: TextStyle(color: AdminColors.textMuted, fontSize: 12),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: Text(
-                      _formatDate(notif.createdAt),
-                      style: TextStyle(color: AdminColors.textMuted, fontSize: 11),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
+    if (prevMonthUsers == 0 && currMonthUsers > 0) {
+      badgeText = '↑ +100.0%';
+      shortPctText = '+100.0%';
+      badgeBg = const Color(0xFFECFDF5);
+      badgeBorder = const Color(0xFFA7F3D0);
+      badgeTextColor = const Color(0xFF047857);
+      growthDotColor = const Color(0xFF0D9488);
+    } else if (prevMonthUsers == 0 && currMonthUsers == 0) {
+      badgeText = '0.0%';
+      shortPctText = '0.0%';
+      badgeBg = const Color(0xFFF1F5F9);
+      badgeBorder = const Color(0xFFCBD5E1);
+      badgeTextColor = const Color(0xFF475569);
+      growthDotColor = const Color(0xFF94A3B8);
+    } else {
+      final pct = ((currMonthUsers - prevMonthUsers) / prevMonthUsers) * 100.0;
+      if (pct >= 0) {
+        badgeText = '↑ +${pct.toStringAsFixed(1)}%';
+        shortPctText = '+${pct.toStringAsFixed(1)}%';
+        badgeBg = const Color(0xFFECFDF5);
+        badgeBorder = const Color(0xFFA7F3D0);
+        badgeTextColor = const Color(0xFF047857);
+        growthDotColor = const Color(0xFF0D9488);
+      } else {
+        badgeText = '↓ ${pct.toStringAsFixed(1)}%';
+        shortPctText = '${pct.toStringAsFixed(1)}%';
+        badgeBg = const Color(0xFFFEF2F2);
+        badgeBorder = const Color(0xFFFECACA);
+        badgeTextColor = const Color(0xFFDC2626);
+        growthDotColor = const Color(0xFFEF4444);
+      }
+    }
 
-  // ==================== ৬ (বাকি অংশ). NEAT TABLE LAYOUT: LIVE MARKET PRICES ====================
-  Widget _buildLiveMarketPricesTableCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AdminColors.border),
-        boxShadow: const [
-          BoxShadow(color: AdminColors.cardShadow, blurRadius: 10, offset: Offset(0, 4)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.storefront_rounded, color: Color(0xFFF59E0B), size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'লাইভ বাজার দর তালিকা (রিয়েল-টাইম)',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AdminColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-                TextButton(
-                  onPressed: () => widget.onNavigate(3),
-                  child: const Text('সব আপডেট'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(color: AdminColors.divider, height: 1),
+    const bnMonths = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+    final List<_UserGrowthPoint> points = [];
+    int periodTotal = 0;
 
-          // Table Rows
-          StreamBuilder<List<AdminMarketPriceModel>>(
-            stream: _marketPricesStream,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                return const AdminLoadingIndicator(
-                  message: 'তথ্য লোডিং হচ্ছে.....',
-                  padding: 24,
-                );
-              }
+    if (_userGrowthMonths == 1) {
+      for (int w = 0; w < 4; w++) {
+        final startDay = w * 7 + 1;
+        final endDay = w == 3 ? 31 : (w + 1) * 7;
+        final cnt = users.where((u) =>
+          u.createdAt.year == currYear &&
+          u.createdAt.month == currMonth &&
+          u.createdAt.day >= startDay &&
+          u.createdAt.day <= endDay
+        ).length;
+        periodTotal += cnt;
+        points.add(_UserGrowthPoint(
+          label: 'সপ্তাহ ${w + 1}',
+          fullLabel: '${bnMonths[currMonth - 1]} $currYear (সপ্তাহ ${w + 1})',
+          count: cnt,
+          pctText: '',
+        ));
+      }
+    } else {
+      for (int i = _userGrowthMonths - 1; i >= 0; i--) {
+        final target = DateTime(currYear, currMonth - i, 1);
+        final cnt = users.where((u) =>
+          u.createdAt.year == target.year && u.createdAt.month == target.month
+        ).length;
+        periodTotal += cnt;
+        points.add(_UserGrowthPoint(
+          label: bnMonths[target.month - 1],
+          fullLabel: '${bnMonths[target.month - 1]} ${target.year}',
+          count: cnt,
+          pctText: '',
+        ));
+      }
+    }
 
-              final list = snapshot.data ?? [];
-              if (list.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(
-                    child: Text('কোনো বাজার দর তথ্য পাওয়া যায়নি', style: TextStyle(color: AdminColors.textMuted, fontSize: 13)),
-                  ),
-                );
-              }
+    final nonZeroPoints = points.where((p) => p.count > 0).toList();
+    const palette = [
+      Color(0xFF059669),
+      Color(0xFF10B981),
+      Color(0xFF34D399),
+      Color(0xFF6EE7B7),
+      Color(0xFF047857),
+      Color(0xFF0D9488),
+      Color(0xFF14B8A6),
+      Color(0xFF2DD4BF),
+      Color(0xFF16A34A),
+      Color(0xFF22C55E),
+      Color(0xFF4ADE80),
+      Color(0xFFA7F3D0),
+    ];
 
-              return ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: list.take(5).length,
-                separatorBuilder: (_, __) => const Divider(color: AdminColors.divider, height: 1),
-                itemBuilder: (context, index) {
-                  final item = list[index];
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-                    leading: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF59E0B).withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Center(
-                        child: Icon(Icons.shopping_basket_rounded, color: Color(0xFFD97706), size: 18),
-                      ),
-                    ),
-                    title: Text(
-                      item.cropName,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                    ),
-                    subtitle: Text(
-                      '${item.marketName} • ${item.district}',
-                      style: TextStyle(color: AdminColors.textMuted, fontSize: 12),
-                    ),
-                    trailing: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          '৳${_toBn(item.price.toStringAsFixed(0))}/${item.unit}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF1B5E20),
-                            fontSize: 13.5,
-                          ),
+    Widget buildDonutWidget() {
+      return TweenAnimationBuilder<double>(
+        key: ValueKey('growth_donut_$_userGrowthMonths\_$periodTotal'),
+        tween: Tween<double>(begin: 0.0, end: 1.0),
+        duration: const Duration(milliseconds: 650),
+        curve: Curves.easeOutCubic,
+        builder: (context, animVal, _) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 160,
+                height: 160,
+                child: GestureDetector(
+                  onTapDown: (details) {
+                    if (nonZeroPoints.isEmpty || periodTotal <= 0) return;
+                    const center = Offset(80, 80);
+                    final dx = details.localPosition.dx - center.dx;
+                    final dy = details.localPosition.dy - center.dy;
+                    final dist = math.sqrt(dx * dx + dy * dy);
+                    if (dist >= 44 && dist <= 80) {
+                      double angle = math.atan2(dy, dx) + math.pi / 2;
+                      if (angle < 0) angle += 2 * math.pi;
+                      double cur = 0;
+                      int? found;
+                      for (int i = 0; i < nonZeroPoints.length; i++) {
+                        final sweep = (nonZeroPoints[i].count / periodTotal) * 2 * math.pi;
+                        if (angle >= cur && angle <= cur + sweep) {
+                          found = i;
+                          break;
+                        }
+                        cur += sweep;
+                      }
+                      setState(() => _selectedGrowthPointIndex = found);
+                    } else {
+                      setState(() => _selectedGrowthPointIndex = null);
+                    }
+                  },
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(160, 160),
+                        painter: _UserGrowthDonutPainter(
+                          points: nonZeroPoints,
+                          total: periodTotal,
+                          progress: animVal,
+                          palette: palette,
+                          selectedIndex: _selectedGrowthPointIndex,
                         ),
-                        const SizedBox(height: 2),
-                        Row(
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              item.trend == 'up'
-                                  ? Icons.trending_up_rounded
-                                  : (item.trend == 'down' ? Icons.trending_down_rounded : Icons.trending_flat_rounded),
-                              size: 13,
-                              color: item.trend == 'up'
-                                  ? AdminColors.alertCritical
-                                  : (item.trend == 'down' ? AdminColors.primary : AdminColors.textMuted),
-                            ),
-                            const SizedBox(width: 3),
                             Text(
-                              item.trend == 'up' ? 'উর্ধ্বমুখী' : (item.trend == 'down' ? 'নিম্নমুখী' : 'স্থিতিশীল'),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: item.trend == 'up'
-                                    ? AdminColors.alertCritical
-                                    : (item.trend == 'down' ? AdminColors.primary : AdminColors.textMuted),
+                              '$periodTotal',
+                              style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF0F172A),
+                                height: 1.05,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              _userGrowthMonths == 1 ? 'চলমান মাস' : 'মোট নতুন ইউজার',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: AdminColors.textMuted,
                               ),
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_selectedGrowthPointIndex != null && _selectedGrowthPointIndex! < nonZeroPoints.length) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Text(
+                    '${nonZeroPoints[_selectedGrowthPointIndex!].fullLabel}: ${nonZeroPoints[_selectedGrowthPointIndex!].count} জন (${((nonZeroPoints[_selectedGrowthPointIndex!].count / (periodTotal > 0 ? periodTotal : 1)) * 100).toStringAsFixed(1)}%)',
+                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      );
+    }
+
+    Widget buildMetricCell(Color dotColor, String title, String value, {Color? valueColor}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AdminColors.textMuted),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: valueColor ?? const Color(0xFF0F172A),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildRightMetrics() {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                  ),
+                  child: const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFF059669), size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'চলমান মাসের নতুন ইউজার',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AdminColors.textMuted),
+                      ),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '$currMonthUsers',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), height: 1.1),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: badgeBorder),
+                            ),
+                            child: Text(
+                              badgeText,
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: badgeTextColor),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: buildMetricCell(const Color(0xFF059669), 'চলমান মাস', '$currMonthUsers')),
+              const SizedBox(width: 10),
+              Expanded(child: buildMetricCell(const Color(0xFF10B981), 'গত মাস', '$prevMonthUsers')),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: buildMetricCell(growthDotColor, 'গ্রোথ / ডি-গ্রোথ', shortPctText, valueColor: badgeTextColor)),
+              const SizedBox(width: 10),
+              Expanded(child: buildMetricCell(const Color(0xFF34D399), 'মোট সক্রিয়', '$periodActiveUsers')),
+            ],
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      padding: EdgeInsets.all(isMobile ? 16 : 20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AdminColors.border),
+        boxShadow: const [
+          BoxShadow(color: AdminColors.cardShadow, blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: const Icon(Icons.pie_chart_rounded, color: Color(0xFF059669), size: 17),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'ইউজার গ্রোথ ওভারভিউ',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AdminColors.textPrimary),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AdminColors.border),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: _userGrowthMonths,
+                    isDense: true,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AdminColors.textPrimary),
+                    items: const [
+                      DropdownMenuItem(value: 1, child: Text('1 মাস')),
+                      DropdownMenuItem(value: 2, child: Text('2 মাস')),
+                      DropdownMenuItem(value: 3, child: Text('3 মাস')),
+                      DropdownMenuItem(value: 6, child: Text('6 মাস')),
+                      DropdownMenuItem(value: 9, child: Text('9 মাস')),
+                      DropdownMenuItem(value: 12, child: Text('1 বছর')),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) {
+                        setState(() {
+                          _userGrowthMonths = val;
+                          _selectedGrowthPointIndex = null;
+                        });
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (isLoading)
+            const SizedBox(
+              height: 160,
+              child: Center(child: AdminLoadingIndicator(message: 'তথ্য লোডিং হচ্ছে.....', padding: 16)),
+            )
+          else if (isMobile)
+            Column(
+              children: [
+                Center(child: buildDonutWidget()),
+                const SizedBox(height: 14),
+                buildRightMetrics(),
+              ],
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                buildDonutWidget(),
+                const SizedBox(width: 18),
+                Expanded(child: buildRightMetrics()),
+              ],
+            ),
         ],
       ),
     );
@@ -1885,5 +2258,80 @@ class _DoughnutChartPainter extends CustomPainter {
     return oldDelegate.animationProgress != animationProgress ||
         oldDelegate.hoveredIndex != hoveredIndex ||
         oldDelegate.slices != slices;
+  }
+}
+
+class _UserGrowthPoint {
+  final String label;
+  final String fullLabel;
+  final int count;
+  final String pctText;
+
+  const _UserGrowthPoint({
+    required this.label,
+    required this.fullLabel,
+    required this.count,
+    required this.pctText,
+  });
+}
+
+class _UserGrowthDonutPainter extends CustomPainter {
+  final List<_UserGrowthPoint> points;
+  final int total;
+  final double progress;
+  final List<Color> palette;
+  final int? selectedIndex;
+
+  _UserGrowthDonutPainter({
+    required this.points,
+    required this.total,
+    required this.progress,
+    required this.palette,
+    this.selectedIndex,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) / 2) - 12;
+    const strokeW = 22.0;
+
+    final trackPaint = Paint()
+      ..color = const Color(0xFFE2E8F0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    if (points.isEmpty || total <= 0) return;
+
+    double startAngle = -math.pi / 2;
+    final sweepTotal = 2 * math.pi * progress;
+
+    for (int i = 0; i < points.length; i++) {
+      final sweep = (points[i].count / total) * sweepTotal;
+      if (sweep <= 0.001) continue;
+      final isSel = selectedIndex == i;
+      final segPaint = Paint()
+        ..color = palette[i % palette.length]
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isSel ? strokeW + 4 : strokeW
+        ..strokeCap = StrokeCap.butt;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        startAngle,
+        sweep,
+        false,
+        segPaint,
+      );
+      startAngle += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _UserGrowthDonutPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.selectedIndex != selectedIndex ||
+        oldDelegate.total != total ||
+        oldDelegate.points != points;
   }
 }

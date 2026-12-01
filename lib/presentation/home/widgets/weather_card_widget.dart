@@ -416,6 +416,27 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 3),
+                      Text(
+                        weatherProvider.lastUpdatedFormatted,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                          height: 1.3,
+                        ),
+                      ),
+                      Text(
+                        weatherProvider.accuracyMeters != null
+                            ? 'অ্যাকুরেসি: ${weatherProvider.accuracyMeters!.round()}m'
+                            : 'অ্যাকুরেসি: --',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                          height: 1.3,
+                        ),
+                      ),
                     ],
                   ),
                 ),

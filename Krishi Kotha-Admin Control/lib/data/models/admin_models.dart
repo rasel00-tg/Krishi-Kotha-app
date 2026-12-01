@@ -277,6 +277,8 @@ class AdminUserModel {
   final String occupation;
   final List<String> preferredCrops;
   final String status; // 'active', 'temporary_blocked', 'permanently_suspended'
+  final bool isBlocked;
+  final bool isDeleted;
   final String? blockReason;
   final DateTime? unblockAt;
   final String? suspendReason;
@@ -293,6 +295,14 @@ class AdminUserModel {
     return DateTime.now().isBefore(lockUntil!);
   }
 
+  /// একটিভ একাউন্ট যাচাই (ব্লকড বা ডিলিটেড নয় এমন সকল ইউজার)
+  bool get isActiveAccount {
+    final s = status.toLowerCase().trim();
+    if (isBlocked || isDeleted) return false;
+    if (s == 'blocked' || s == 'deleted') return false;
+    return true;
+  }
+
   const AdminUserModel({
     required this.uid,
     required this.name,
@@ -305,6 +315,8 @@ class AdminUserModel {
     this.occupation = '',
     this.preferredCrops = const [],
     this.status = 'active',
+    this.isBlocked = false,
+    this.isDeleted = false,
     this.blockReason,
     this.unblockAt,
     this.suspendReason,
@@ -326,18 +338,27 @@ class AdminUserModel {
       return null;
     }
 
+    final rawDistrict = (data['district'] ??
+            data['zilla'] ??
+            (data['address'] is Map ? data['address']['district'] : null) ??
+            '')
+        .toString()
+        .trim();
+
     return AdminUserModel(
       uid: doc.id,
       name: data['name'] as String? ?? 'কৃষক ভাই',
       phone: data['phone'] as String? ?? '',
       email: data['email'] as String? ?? '',
       photoUrl: data['photo_url'] ?? data['photoUrl'] ?? data['image_url'],
-      district: data['district'] as String? ?? 'ঢাকা',
+      district: rawDistrict,
       upazila: data['upazila'] as String? ?? '',
       village: data['village'] ?? data['village_name'] ?? '',
       occupation: data['occupation'] ?? '',
       preferredCrops: List<String>.from(data['preferred_crops'] ?? []),
-      status: data['status'] as String? ?? 'active',
+      status: (data['status'] ?? '').toString().trim(),
+      isBlocked: data['isBlocked'] == true,
+      isDeleted: data['isDeleted'] == true,
       blockReason: data['blockReason'] as String?,
       unblockAt: parseDate(data['unblockAt']),
       suspendReason: data['suspendReason'] as String?,

@@ -2423,6 +2423,10 @@
                   <i class="fa-solid fa-spinner fa-spin" id="weatherConditionIcon" style="color: #0F766E; font-size: 14px;"></i>
                   <span id="weatherCondition">তথ্য খোঁজা হচ্ছে...</span>
                 </div>
+                <div style="margin-top: 3px; display: flex; flex-direction: column; gap: 1px; font-size: 10px; font-weight: 600; color: #64748B; line-height: 1.35;">
+                  <span id="weatherLastUpdatedText">শেষ আপডেট: --</span>
+                  <span id="weatherGpsAccuracyText">অ্যাকুরেসি: --</span>
+                </div>
               </div>
 
               <!-- Right Side: Humidity, Rain, Wind Metrics -->
@@ -10391,19 +10395,44 @@
           // কখনোই বড় Base64 Firestore-এ সেভ করবে না; কেবল Public R2 URL (বা '') সেভ করবে
           const rawImg = String(prescription.imageUrl || '').trim();
           const safeImageUrl = rawImg.startsWith('http') ? rawImg : '';
+          let uProfile = {};
+          try {
+            const rawU = localStorage.getItem('krishi_kotha_cached_user');
+            if (rawU) uProfile = JSON.parse(rawU) || {};
+          } catch (_) {}
+          const fbU = (window.firebase && firebase.auth && firebase.auth().currentUser) ? firebase.auth().currentUser : null;
+          const uName = uProfile.name || fbU?.displayName || 'কৃষক ভাই';
+          const uPhone = uProfile.phone || fbU?.phoneNumber || '';
+          const uEmail = uProfile.email || fbU?.email || '';
+          const uDistrict = uProfile.district || '';
+          const answerParts = [];
+          if (Array.isArray(prescription.causes_and_symptoms) && prescription.causes_and_symptoms.length > 0) {
+            answerParts.push(prescription.causes_and_symptoms.join('\n'));
+          }
+          if (Array.isArray(prescription.organic_cures) && prescription.organic_cures.length > 0) {
+            answerParts.push(prescription.organic_cures.join('\n'));
+          }
           const cleanDoc = {
             ...prescription,
             id: prescription.id,
             userId: userId,
+            user_id: userId,
+            userName: uName,
+            user_name: uName,
+            userPhone: uPhone || 'গেস্ট ইউজার',
+            user_phone: uPhone || 'গেস্ট ইউজার',
+            userEmail: uEmail,
+            user_email: uEmail,
+            userDistrict: uDistrict,
+            user_district: uDistrict,
             question: prescription.user_query || prescription.question || '',
             category: prescription.plant_name || prescription.category || 'সাধারণ কৃষি',
             title: prescription.disease_name || prescription.title || '',
-            answer: Array.isArray(prescription.causes_and_symptoms) && prescription.causes_and_symptoms.length > 0
-              ? prescription.causes_and_symptoms.join('\n')
-              : (prescription.answer || ''),
+            answer: answerParts.join('\n\n') || (prescription.answer || ''),
             imageUrl: safeImageUrl,
             user_image_thumb: safeImageUrl || null,
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            created_at: firebase.firestore.FieldValue.serverTimestamp(),
             createdAtMs: prescription.createdAtMs || Date.now(),
             isDeletedByUser: false
           };
@@ -10411,6 +10440,8 @@
             .catch(err => console.warn('Firestore disease_detection_history sync note:', err));
           db.collection('users').doc(userId).collection('krishimate_history').doc(prescription.id).set(cleanDoc, { merge: true })
             .catch(err => console.warn('Firestore user history sync note:', err));
+          db.collection('disease_prescriptions').doc(prescription.id).set(cleanDoc, { merge: true })
+            .catch(err => console.warn('Firestore disease_prescriptions sync note:', err));
         }
       } catch (e) {
         console.warn('Firestore save error:', e);
@@ -10839,9 +10870,13 @@
           try {
             const activeUser = getActiveDiseaseUser();
             if (activeUser && typeof db !== 'undefined' && db) {
-              await db.collection('users').doc(activeUser.uid).collection('disease_detection_history').doc(id).set({
-                isDeletedByUser: true
-              }, { merge: true });
+              const softPayload = {
+                isDeletedByUser: true,
+                deletedAt: firebase.firestore.FieldValue.serverTimestamp()
+              };
+              await db.collection('users').doc(activeUser.uid).collection('disease_detection_history').doc(id).set(softPayload, { merge: true });
+              await db.collection('users').doc(activeUser.uid).collection('krishimate_history').doc(id).set(softPayload, { merge: true }).catch(() => {});
+              await db.collection('disease_prescriptions').doc(id).set(softPayload, { merge: true }).catch(() => {});
             }
           } catch (e) {
             console.warn('Soft delete cloud sync note:', e);
@@ -14584,8 +14619,89 @@
     function saveValidWeatherToCache(data) {
       if (!data) return;
       try {
+        const now = Date.now();
+        if (!data.lastUpdatedTimestamp) data.lastUpdatedTimestamp = now;
+        if (!data.lastWeatherUpdatedAt) data.lastWeatherUpdatedAt = now;
         localStorage.setItem(KRISHI_WEATHER_STORAGE_KEY, JSON.stringify(data));
       } catch (_) {}
+    }
+
+    const WEATHER_AUTO_UPDATE_MS = 10 * 60 * 1000; // প্রতি ১০ মিনিটে (10 * 60 * 1000 ms) অটো-আপডেট
+    const NOMINATIM_CACHE_KEY = 'krishi_kotha_nominatim_cache';
+    window._lastNominatimCallMs = 0;
+    window._lastValidGpsAccuracy = null;
+    window._weatherWatchId = null;
+
+    function formatEnglishTime12h(ms) {
+      if (!ms) return '--';
+      const d = new Date(ms);
+      if (isNaN(d.getTime())) return '--';
+      let h = d.getHours();
+      const m = String(d.getMinutes()).padStart(2, '0');
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      h = h % 12;
+      if (h === 0) h = 12;
+      return `${h}:${m} ${ampm}`;
+    }
+
+    function updateWeatherStatusUI({ status, accuracyMeters, updatedAtMs, isCached = false, isOffline = false }) {
+      const accEl = document.getElementById('weatherGpsAccuracyText');
+      const updEl = document.getElementById('weatherLastUpdatedText');
+
+      if (accEl) {
+        const accVal = (accuracyMeters !== undefined && accuracyMeters !== null)
+          ? accuracyMeters
+          : window._lastValidGpsAccuracy;
+        accEl.innerText = (accVal !== undefined && accVal !== null)
+          ? `অ্যাকুরেসি: ${Math.round(accVal)}m`
+          : 'অ্যাকুরেসি: --';
+      }
+
+      if (updEl) {
+        if (updatedAtMs) {
+          const timeStr = formatEnglishTime12h(updatedAtMs);
+          updEl.innerText = `শেষ আপডেট: ${timeStr}`;
+        } else if (status === 'Permission Required') {
+          updEl.innerText = 'শেষ আপডেট: --';
+        }
+      }
+    }
+
+    function getDistanceKm(lat1, lon1, lat2, lon2) {
+      if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return 999;
+      const toRad = d => (d * Math.PI) / 180;
+      const R = 6371;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function hasSignificantLocationChange(lat, lon, cachedLat, cachedLon) {
+      if (cachedLat == null || cachedLon == null) return true;
+      // >= 500m (0.5 km) হলেই লোকেশন পরিবর্তন হিসেবে গণ্য হবে
+      return getDistanceKm(lat, lon, cachedLat, cachedLon) >= 0.5;
+    }
+
+    function isWeatherCacheFresh(lat = null, lon = null) {
+      const cached = window._lastValidWeather || getValidWeatherFromCache();
+      if (!cached) return false;
+      const ts = cached.lastWeatherUpdatedAt || cached.lastUpdatedTimestamp || cached.timestamp || 0;
+      const timeFresh = (Date.now() - ts) < WEATHER_AUTO_UPDATE_MS;
+      if (!timeFresh) return false;
+      if (lat !== null && lon !== null && hasSignificantLocationChange(lat, lon, cached.lat, cached.lon)) {
+        return false;
+      }
+      return true;
+    }
+
+    function getWeatherProxyUrl(lat, lon) {
+      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+        return `/api/weather?lat=${lat}&lon=${lon}`;
+      }
+      return `https://us-central1-krishikotha-app.cloudfunctions.net/getWeatherForecast?lat=${lat}&lon=${lon}`;
     }
 
     function getValidWeatherFromCache() {
@@ -14643,6 +14759,18 @@
         window.selectedForecastIndex = 0;
         renderTallColorfulForecastCards(cached.daily, cached.currentDetails);
       }
+
+      if (cached.accuracyMeters != null) {
+        window._lastValidGpsAccuracy = cached.accuracyMeters;
+      }
+      const ts = cached.lastWeatherUpdatedAt || cached.lastUpdatedTimestamp || cached.timestamp;
+      updateWeatherStatusUI({
+        status: navigator.onLine === false ? 'Offline' : 'Updated',
+        accuracyMeters: cached.accuracyMeters ?? window._lastValidGpsAccuracy,
+        updatedAtMs: ts,
+        isCached: true,
+        isOffline: navigator.onLine === false
+      });
       return true;
     }
 
@@ -14712,6 +14840,13 @@
       isWeatherLocationOff = true;
       window._lastValidWeather = null;
       try { localStorage.removeItem(KRISHI_WEATHER_STORAGE_KEY); } catch (_) {}
+      updateWeatherStatusUI({
+        status: 'Permission Required',
+        accuracyMeters: null,
+        updatedAtMs: null,
+        isCached: false,
+        isOffline: navigator.onLine === false
+      });
       const ids = {
         tempValue: '000',
         humidityValue: '000%',
@@ -14809,11 +14944,29 @@
         return bannedWords.some(w => n.includes(w) || w.includes(n));
       }
 
-      // ১. Nominatim OpenStreetMap (গ্রাম/বাজার ও থানা অগ্রাধিকার)
+      // ০. Nominatim স্মার্ট ক্যাশ চেক (>= 1 km বা 0.01° পরিবর্তন না হলে কল নয়)
       try {
+        const rawNom = localStorage.getItem(NOMINATIM_CACHE_KEY);
+        if (rawNom) {
+          const nomCache = JSON.parse(rawNom);
+          if (nomCache && nomCache.placeName && !hasSignificantLocationChange(lat, lon, nomCache.lat, nomCache.lon)) {
+            return nomCache.placeName;
+          }
+        }
+      } catch (_) {}
+
+      // ১. Nominatim OpenStreetMap (format=jsonv2, 1 Request/sec rate limit)
+      try {
+        const nowMs = Date.now();
+        const waitMs = Math.max(0, 1000 - (nowMs - (window._lastNominatimCallMs || 0)));
+        if (waitMs > 0) {
+          await new Promise(r => setTimeout(r, waitMs));
+        }
+        window._lastNominatimCallMs = Date.now();
+
         const controller = new AbortController();
         const tid = setTimeout(() => controller.abort(), 4500);
-        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=bn`, {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&addressdetails=1&zoom=18&accept-language=bn`, {
           signal: controller.signal
         });
         clearTimeout(tid);
@@ -14821,40 +14974,37 @@
           const data = await res.json();
           const a = data.address || {};
 
-          // প্রথম অংশ (গ্রাম/বাজার/এলাকা)
-          let part1 = a.village || a.hamlet || a.neighbourhood || a.suburb || a.town || a.locality || a.marketplace || a.commercial || a.quarter || '';
-          if (!part1 && a.road && (a.road.includes('Court') || a.road.includes('কোর্ট'))) {
-            part1 = 'কোর্ট বাজার';
-          }
-
-          // দ্বিতীয় অংশ (থানা/উপজেলা)
+          // প্রথম অংশ (গ্রাম/এলাকা)
+          let part1 = a.village || a.hamlet || a.suburb || a.union || a.town || a.city || a.neighbourhood || a.locality || '';
+          // দ্বিতীয় অংশ (উপজেলা/জেলা/বিভাগ)
           let part2 = a.county || a.city_district || a.municipality || a.subdistrict || a.upazila || a.thana || '';
-
-          // জেলা
-          let dist = a.state_district || (a.city && !a.city.includes('বিভাগ') ? a.city : '') || '';
+          let dist = a.state_district || a.state || a.country || '';
 
           part1 = cleanName(part1);
           part2 = cleanName(part2);
           dist = cleanName(dist);
 
-          // উখিয়া / কোর্ট বাজার এলাকা ম্যাপিং
-          if ((lat >= 21.15 && lat <= 21.45) && (lon >= 92.00 && lon <= 92.25)) {
-            if (!part2 || part2 === 'কক্সবাজার') part2 = 'উখিয়া';
-            if (!part1) part1 = 'কোর্ট বাজার';
-            if (!dist) dist = 'কক্সবাজার';
+          let resolved = '';
+          if (part1 && part2 && part1 !== part2 && !isBanned(part1) && !isBanned(part2)) {
+            resolved = `${part1}, ${part2}`;
+          } else if (part2 && dist && part2 !== dist && !isBanned(part2) && !isBanned(dist)) {
+            resolved = `${part2}, ${dist}`;
+          } else if (part1 && dist && part1 !== dist && !isBanned(part1) && !isBanned(dist)) {
+            resolved = `${part1}, ${dist}`;
+          } else if (part2 && !isBanned(part2)) {
+            resolved = part2;
+          } else if (part1 && !isBanned(part1)) {
+            resolved = part1;
           }
 
-          if (part1 && part2 && part1 !== part2 && !isBanned(part1) && !isBanned(part2)) {
-            return `${part1}, ${part2}`;
+          if (resolved) {
+            try {
+              localStorage.setItem(NOMINATIM_CACHE_KEY, JSON.stringify({
+                lat, lon, placeName: resolved, timestamp: Date.now()
+              }));
+            } catch (_) {}
+            return resolved;
           }
-          if (part2 && dist && part2 !== dist && !isBanned(part2) && !isBanned(dist)) {
-            return `${part2}, ${dist}`;
-          }
-          if (part1 && dist && part1 !== dist && !isBanned(part1) && !isBanned(dist)) {
-            return `${part1}, ${dist}`;
-          }
-          if (part2 && !isBanned(part2)) return part2;
-          if (part1 && !isBanned(part1)) return part1;
         }
       } catch (e) {
         console.log('[Weather Step 3] Nominatim fetch error:', e?.message || e);
@@ -14904,22 +15054,74 @@
     let isFetchingLocation = false;
     let currentWeatherPlaceResolved = false;
 
-    function handleCoordsAcquired(lat, lon, source) {
+    function handleCoordsAcquired(lat, lon, source, forceRefresh = false, accuracyMeters = null) {
       isFetchingLocation = false;
       isWeatherLocationOff = false;
       currentWeatherPlaceResolved = false;
-      console.log('[Weather Step 1] Direct GPS coordinates acquired:', { lat, lon, source });
+
+      // GPS Accuracy গার্ড: ভালো অ্যাকুরেসি (<= 50m) থাকলে খারাপ অ্যাকুরেসি (> 150m) দিয়ে ওভাররাইট নয়
+      if (accuracyMeters != null && !isNaN(accuracyMeters)) {
+        if (window._lastValidGpsAccuracy != null && window._lastValidGpsAccuracy <= 50 && accuracyMeters > 150) {
+          console.log('[Weather GPS] Skipping poor accuracy reading:', accuracyMeters, 'keeping:', window._lastValidGpsAccuracy);
+          return;
+        }
+        window._lastValidGpsAccuracy = accuracyMeters;
+      }
+
+      console.log('[Weather Step 1] Direct GPS coordinates acquired:', { lat, lon, accuracyMeters, source });
       const btn = document.getElementById('enableLocationBtn');
       if (btn) btn.style.display = 'none';
 
-      // প্যারালাল (Parallel) API কল: Weather + Forecast + Reverse Geocoding একসাথে
-      fetchLiveWeatherAndGeoParallel(lat, lon);
+      // ১০ মিনিটের কম ও অবস্থান < 500m হলে অপ্রয়োজনীয় ডুপ্লিকেট WeatherAPI কল না করে ক্যাশ দেখানো
+      if (!forceRefresh && isWeatherCacheFresh(lat, lon)) {
+        restoreLastValidWeatherIfAvailable();
+        updateWeatherStatusUI({
+          status: navigator.onLine === false ? 'Offline' : 'Updated',
+          accuracyMeters: window._lastValidGpsAccuracy,
+          updatedAtMs: (window._lastValidWeather?.lastWeatherUpdatedAt || window._lastValidWeather?.timestamp),
+          isCached: true,
+          isOffline: navigator.onLine === false
+        });
+        return;
+      }
+
+      // প্যারালাল (Parallel) API কল: Secure Backend WeatherAPI Proxy + Nominatim Reverse Geocoding (একই Coordinates)
+      fetchLiveWeatherAndGeoParallel(lat, lon, accuracyMeters);
     }
 
-    function requestLiveWeatherLocation(isSilentBackground = false) {
+    function startLiveLocationWatch() {
+      if (!navigator.geolocation) return;
+      if (window._weatherWatchId != null) {
+        try { navigator.geolocation.clearWatch(window._weatherWatchId); } catch (_) {}
+        window._weatherWatchId = null;
+      }
+      window._weatherWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          handleCoordsAcquired(pos.coords.latitude, pos.coords.longitude, 'watch-position', false, pos.coords.accuracy);
+        },
+        (err) => {
+          if (err && err.code === 1) {
+            renderLocationOffWeather();
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+      );
+    }
+
+    function stopLiveLocationWatch() {
+      if (window._weatherWatchId != null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(window._weatherWatchId); } catch (_) {}
+        window._weatherWatchId = null;
+      }
+    }
+
+    function requestLiveWeatherLocation(isSilentBackground = false, forceRefresh = false) {
       // শেষ ভ্যালিড ডেটা থাকলে তা অবিলম্বে ০ms-এ স্ক্রিনে রেন্ডার করে ধরে রাখা
       const restored = restoreLastValidWeatherIfAvailable();
-      if (!restored && !isWeatherLocationOff) {
+      if (!forceRefresh && isSilentBackground && restored && isWeatherCacheFresh()) {
+        return;
+      }
+      if (!restored && !isWeatherLocationOff && !isSilentBackground) {
         renderLoadingWeatherState();
       }
 
@@ -14936,7 +15138,7 @@
       function onSuccess(pos) {
         clearTimeout(safetyResetTimer);
         isFetchingLocation = false;
-        handleCoordsAcquired(pos.coords.latitude, pos.coords.longitude, 'browser-geolocation');
+        handleCoordsAcquired(pos.coords.latitude, pos.coords.longitude, 'browser-geolocation', forceRefresh, pos.coords.accuracy);
       }
 
       function onLowAccuracyError(err2) {
@@ -15369,57 +15571,94 @@
       }
     });
 
-    async function fetchLiveWeatherAndGeoParallel(lat, lon) {
-      const apiKey = '689052eda359281e3e2daff40d3dc623';
+    function mapWeatherApiTo5Days(forecastDays, fallbackCurr) {
+      if (!Array.isArray(forecastDays) || forecastDays.length === 0) return null;
+      return forecastDays.slice(0, 5).map((fd, idx) => {
+        const d = fd.date ? new Date(fd.date + 'T00:00:00') : new Date(Date.now() + idx * 86400000);
+        const condBn = (fd.day?.condition?.text || fallbackCurr?.condBn || 'পরিষ্কার আকাশ').trim();
+        const iconCfg = getWeatherIconClass(condBn);
+        const maxT = Math.round(fd.day?.maxtemp_c ?? ((fallbackCurr?.temp ?? 28) + 2));
+        const minT = Math.round(fd.day?.mintemp_c ?? ((fallbackCurr?.temp ?? 28) - 4));
+        const rainProb = Math.round(fd.day?.daily_chance_of_rain ?? fallbackCurr?.rain ?? 20);
+        const sunrise = fd.astro?.sunrise || fallbackCurr?.sunrise || '6:08 AM';
+        const sunset = fd.astro?.sunset || fallbackCurr?.sunset || '5:15 PM';
+        return {
+          index: idx,
+          isToday: idx === 0,
+          dayName: idx === 0 ? 'আজ' : (idx === 1 ? 'আগামীকাল' : bdFullWeekdays[d.getDay()]),
+          dateBn: `${toBangla(d.getDate())} ${bdMonths[d.getMonth()]}`,
+          fullDate: `${toBangla(d.getDate())} ${bdFullMonths[d.getMonth()]} ${toBangla(d.getFullYear())}`,
+          temp: Math.round((maxT + minT) / 2),
+          maxT: maxT,
+          minT: minT,
+          tempRange: `${toBangla(minT)}°~${toBangla(maxT)}°C`,
+          condBn: condBn,
+          iconCfg: iconCfg,
+          conditionIconUrl: fd.day?.condition?.icon ? ('https:' + fd.day.condition.icon).replace('https:https:', 'https:') : '',
+          wind: fallbackCurr?.wind ?? 10,
+          humidity: fallbackCurr?.humidity ?? 70,
+          rainProb: rainProb,
+          sunrise: sunrise,
+          sunset: sunset,
+          highlight: rainProb >= 40 ? `বৃষ্টির সম্ভাবনা ${toBangla(rainProb)}%` : 'অনুকূল আবহাওয়া'
+        };
+      });
+    }
 
-      // প্যারালাল (Parallel) API কল: Current Weather + 5-Day Forecast + Reverse Geocoding একসাথে
-      const currPromise = fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric&lang=bn`);
-      const forePromise = fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric&lang=bn`);
+    async function fetchLiveWeatherAndGeoParallel(lat, lon, accuracyMeters = null) {
+      // সিকিউর Backend Proxy (WEATHER_API_KEY কখনোই ফ্রন্টএন্ডে নেই) + Nominatim Reverse Geocoding প্যারালাল কল
+      const proxyUrl = getWeatherProxyUrl(lat, lon);
+      const weatherPromise = fetch(proxyUrl);
       const geoPromise = reverseGeocodeVillageThana(lat, lon);
 
-      const [currSettled, foreSettled, geoSettled] = await Promise.allSettled([
-        currPromise,
-        forePromise,
+      const [weatherSettled, geoSettled] = await Promise.allSettled([
+        weatherPromise,
         geoPromise
       ]);
 
-      console.log('[Weather Step 2] Parallel API results:', {
-        weather: currSettled.status,
-        forecast: foreSettled.status,
-        geo: geoSettled.status
-      });
+      // ১. রিভার্স জিওকোডিং (গ্রাম, থানা) আপডেট — ভ্যালিডেশন গার্ড সহ (আগের ভ্যালিড লোকেশন কখনো মুছবে না)
+      const prevCached = window._lastValidWeather || getValidWeatherFromCache();
+      const prevValidPlace = (prevCached && prevCached.placeName && prevCached.placeName !== 'বর্তমান অবস্থান' && prevCached.placeName !== 'ওয়েদার লোড হচ্ছে...')
+        ? prevCached.placeName
+        : '';
 
-      // ১. রিভার্স জিওকোডিং (গ্রাম, থানা) আপডেট
-      let resolvedPlace = selectedDistrictName;
-      if (geoSettled.status === 'fulfilled' && geoSettled.value && geoSettled.value !== 'বর্তমান অবস্থান') {
-        resolvedPlace = geoSettled.value;
+      let resolvedPlace = prevValidPlace || (selectedDistrictName !== 'ওয়েদার লোড হচ্ছে...' ? selectedDistrictName : '');
+      if (geoSettled.status === 'fulfilled' && geoSettled.value && geoSettled.value !== 'বর্তমান অবস্থান' && geoSettled.value.trim().length > 0) {
+        resolvedPlace = geoSettled.value.trim();
         selectedDistrictName = resolvedPlace;
         currentWeatherPlaceResolved = true;
         const distEl = document.getElementById('weatherDistrict');
         if (distEl) distEl.innerText = resolvedPlace;
+      } else if (prevValidPlace) {
+        const distEl = document.getElementById('weatherDistrict');
+        if (distEl) distEl.innerText = prevValidPlace;
       }
 
-      // ২. ওয়েদার রেজাল্ট প্রসেসিং
-      let currData = null, foreData = null;
-      if (currSettled.status === 'fulfilled' && currSettled.value.ok) {
-        try { currData = await currSettled.value.json(); } catch (_) {}
-      }
-      if (foreSettled.status === 'fulfilled' && foreSettled.value.ok) {
-        try { foreData = await foreSettled.value.json(); } catch (_) {}
+      // ২. WeatherAPI.com রেজাল্ট প্রসেসিং
+      let wData = null;
+      if (weatherSettled.status === 'fulfilled' && weatherSettled.value.ok) {
+        try { wData = await weatherSettled.value.json(); } catch (_) {}
       }
 
-      if (currData && currData.main) {
+      if (wData && wData.current) {
         isWeatherLocationOff = false;
-        const temp = Math.round(currData.main.temp);
-        const hum = currData.main.humidity;
-        const wind = Math.round((currData.wind?.speed || 2.5) * 3.6);
-        const wObj = (currData.weather && currData.weather[0]) || {};
-        const condBn = translateConditionBn(wObj.main, wObj.description);
+        const cur = wData.current;
+        const temp = Math.round(cur.temp_c ?? 28);
+        const feelsLike = Math.round(cur.feelslike_c ?? temp);
+        const hum = Math.round(cur.humidity ?? 70);
+        const wind = Math.round(cur.wind_kph ?? 10);
+        const windDir = cur.wind_dir || '';
+        const uv = cur.uv ?? 0;
+        const condBn = (cur.condition?.text || 'পরিষ্কার আকাশ').trim();
         const iconConfig = getWeatherIconClass(condBn);
-        let rainProb = 20;
-        if (foreData && foreData.list && foreData.list.length > 0 && foreData.list[0].pop !== undefined) {
-          rainProb = Math.round(foreData.list[0].pop * 100);
-        }
+
+        const fDays = (wData.forecast && Array.isArray(wData.forecast.forecastday)) ? wData.forecast.forecastday : [];
+        const todayAstro = fDays[0]?.astro || {};
+        const todayDay = fDays[0]?.day || {};
+        const rainProb = Math.round(todayDay.daily_chance_of_rain ?? 20);
+        const sunriseStr = todayAstro.sunrise || '6:08 AM';
+        const sunsetStr = todayAstro.sunset || '5:15 PM';
+
         document.getElementById('tempValue').innerText = toBangla(temp);
         document.getElementById('humidityValue').innerText = toBangla(hum) + '%';
         document.getElementById('windValue').innerText = toBangla(wind) + ' কিমি/ঘ';
@@ -15431,38 +15670,45 @@
           condIcon.style.color = iconConfig.color;
         }
 
-        const sunriseStr = currData.sys?.sunrise ? formatUnixTimeAmPm(currData.sys.sunrise) : '6:08 AM';
-        const sunsetStr = currData.sys?.sunset ? formatUnixTimeAmPm(currData.sys.sunset) : '5:15 PM';
-
         const currentDetails = {
           temp: temp,
+          feelsLike: feelsLike,
           humidity: hum,
           wind: wind,
+          windDir: windDir,
+          uv: uv,
           rain: rainProb,
           condBn: condBn,
           sunrise: sunriseStr,
           sunset: sunsetStr
         };
 
-        let dailyData = null;
-        if (foreData && foreData.list) {
-          dailyData = mapOwmForecastTo5Days(foreData.list);
-        }
+        const dailyData = mapWeatherApiTo5Days(fDays, currentDetails);
         window.selectedForecastIndex = 0;
         renderTallColorfulForecastCards(dailyData, currentDetails);
 
-        const placeToSave = resolvedPlace && resolvedPlace !== 'ওয়েদার লোড হচ্ছে...' ? resolvedPlace : (document.getElementById('weatherDistrict')?.innerText !== 'ওয়েদার লোড হচ্ছে...' ? document.getElementById('weatherDistrict')?.innerText : 'বর্তমান অবস্থান');
+        const curDomPlace = document.getElementById('weatherDistrict')?.innerText || '';
+        const placeToSave = (resolvedPlace && resolvedPlace !== 'ওয়েদার লোড হচ্ছে...' && resolvedPlace !== 'বর্তমান অবস্থান')
+          ? resolvedPlace
+          : (prevValidPlace || ((curDomPlace && curDomPlace !== 'ওয়েদার লোড হচ্ছে...' && curDomPlace !== 'লোকেশন বন্ধ') ? curDomPlace : 'বর্তমান অবস্থান'));
 
         if (placeToSave && placeToSave !== 'বর্তমান অবস্থান') {
           const distEl = document.getElementById('weatherDistrict');
-          if (distEl && distEl.innerText === 'ওয়েদার লোড হচ্ছে...') distEl.innerText = placeToSave;
+          if (distEl) distEl.innerText = placeToSave;
         }
 
-        // শেষ ভ্যালিড ডেটা ক্যাশে সেভ (০ms ইন্সট্যান্ট রেন্ডার)
+        // শেষ ভ্যালিড ডেটা ক্যাশে সেভ (০ms ইন্সট্যান্ট রেন্ডার + ১০ মিনিটের স্মার্ট ক্যাশিং)
+        const nowTs = Date.now();
         window._lastValidWeather = {
+          lat: lat,
+          lon: lon,
+          accuracyMeters: accuracyMeters ?? window._lastValidGpsAccuracy,
           temp: temp,
+          feelsLike: feelsLike,
           humidity: hum,
           wind: wind,
+          windDir: windDir,
+          uv: uv,
           rain: rainProb,
           condBn: condBn,
           iconConfig: iconConfig,
@@ -15471,17 +15717,26 @@
           sunset: sunsetStr,
           daily: dailyData,
           currentDetails: currentDetails,
-          timestamp: Date.now()
+          timestamp: nowTs,
+          lastUpdatedTimestamp: nowTs,
+          lastWeatherUpdatedAt: nowTs
         };
         saveValidWeatherToCache(window._lastValidWeather);
+        updateWeatherStatusUI({
+          status: 'Updated',
+          accuracyMeters: window._lastValidWeather.accuracyMeters,
+          updatedAtMs: nowTs,
+          isCached: false,
+          isOffline: navigator.onLine === false
+        });
         return;
       }
 
-      // Open-Meteo Fallback
-      await fetchOpenMeteoFallback(lat, lon, resolvedPlace);
+      // Open-Meteo Fallback (যদি প্রক্সি সাময়িক অনুপলব্ধ থাকে)
+      await fetchOpenMeteoFallback(lat, lon, resolvedPlace, accuracyMeters);
     }
 
-    async function fetchOpenMeteoFallback(lat, lon, resolvedPlace) {
+    async function fetchOpenMeteoFallback(lat, lon, resolvedPlace, accuracyMeters = null) {
       try {
         const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto`);
         if (!res.ok) return;
@@ -15519,7 +15774,11 @@
 
         const placeToSave = resolvedPlace && resolvedPlace !== 'ওয়েদার লোড হচ্ছে...' ? resolvedPlace : (document.getElementById('weatherDistrict')?.innerText !== 'ওয়েদার লোড হচ্ছে...' ? document.getElementById('weatherDistrict')?.innerText : 'বর্তমান অবস্থান');
 
+        const nowTsOm = Date.now();
         window._lastValidWeather = {
+          lat: lat,
+          lon: lon,
+          accuracyMeters: accuracyMeters ?? window._lastValidGpsAccuracy,
           temp: temp,
           humidity: hum,
           wind: wind,
@@ -15531,9 +15790,18 @@
           sunset: '5:15 PM',
           daily: daily,
           currentDetails: currentDetails,
-          timestamp: Date.now()
+          timestamp: nowTsOm,
+          lastUpdatedTimestamp: nowTsOm,
+          lastWeatherUpdatedAt: nowTsOm
         };
         saveValidWeatherToCache(window._lastValidWeather);
+        updateWeatherStatusUI({
+          status: 'Updated',
+          accuracyMeters: window._lastValidWeather.accuracyMeters,
+          updatedAtMs: nowTsOm,
+          isCached: false,
+          isOffline: navigator.onLine === false
+        });
         console.log('[Weather Step 2] Open-Meteo fallback weather updated:', { temp, hum, wind, rainProb, condBn });
       } catch (e) {
         console.log('[Weather Step 2] Open-Meteo fallback error:', e?.message || e);
@@ -15545,42 +15813,84 @@
       const restored = restoreLastValidWeatherIfAvailable();
       if (!restored) {
         renderLoadingWeatherState();
+        requestLiveWeatherLocation(false, true);
+      } else if (!isWeatherCacheFresh()) {
+        // ১০ মিনিট পেরিয়ে গেলে সাইলেন্টলি ব্যাকগ্রাউন্ডে ফ্রেশ লোকেশন ও ওয়েদার আপডেট
+        requestLiveWeatherLocation(true, true);
       }
-      requestLiveWeatherLocation();
 
       if (navigator.permissions && navigator.permissions.query) {
         navigator.permissions.query({ name: 'geolocation' }).then((perm) => {
           if (perm.state === 'denied') {
+            stopLiveLocationWatch();
             renderLocationOffWeather();
           } else if (perm.state === 'granted') {
             isWeatherLocationOff = false;
-            requestLiveWeatherLocation();
+            startLiveLocationWatch();
+            if (!restored || !isWeatherCacheFresh()) {
+              requestLiveWeatherLocation(restored, true);
+            }
           }
           perm.onchange = () => {
             if (perm.state === 'granted') {
               isWeatherLocationOff = false;
               const btn = document.getElementById('enableLocationBtn');
               if (btn) btn.style.display = 'none';
-              requestLiveWeatherLocation();
+              startLiveLocationWatch();
+              requestLiveWeatherLocation(false, true);
             } else if (perm.state === 'denied') {
+              stopLiveLocationWatch();
               renderLocationOffWeather();
             }
           };
         }).catch(() => {});
+      } else {
+        startLiveLocationWatch();
+      }
+
+      // প্রতি ১০ মিনিটে (10 * 60 * 1000 ms) সাইলেন্ট অটো-আপডেট
+      if (!window._weatherAutoUpdateTimer) {
+        window._weatherAutoUpdateTimer = setInterval(() => {
+          if (!isWeatherLocationOff && !document.hidden && navigator.onLine !== false) {
+            requestLiveWeatherLocation(true, true);
+          }
+        }, WEATHER_AUTO_UPDATE_MS);
       }
 
       // অ্যাপ বা ট্যাব থেকে বের হয়ে আবার ফিরে এলে (focus, pageshow, visibilitychange)
+      // পুরোনো Location অন্ধভাবে ব্যবহার না করে নতুন GPS যাচাই করবে
       const onAppResume = () => {
         if (document.hidden) return;
-        // ১. শেষ ভ্যালিড ওয়েদার ডাটা তাৎক্ষণিকভাবে ধরে রাখা (কোনো 000 হবে না)
         restoreLastValidWeatherIfAvailable();
-        // ২. কোনো স্ক্রোল ছাড়াই সরাসরি ব্যাকগ্রাউন্ডে ফ্রেশ ডাটা আপডেট
-        requestLiveWeatherLocation(true);
+        requestLiveWeatherLocation(true, false);
+        startLiveLocationWatch();
       };
 
       window.addEventListener('focus', onAppResume);
       window.addEventListener('pageshow', onAppResume);
       document.addEventListener('visibilitychange', onAppResume);
+
+      // ইন্টারনেট বন্ধ ও চালু হলে (online / offline ইভেন্ট)
+      window.addEventListener('offline', () => {
+        const cached = window._lastValidWeather || getValidWeatherFromCache();
+        updateWeatherStatusUI({
+          status: 'Offline',
+          accuracyMeters: window._lastValidGpsAccuracy,
+          updatedAtMs: cached ? (cached.lastWeatherUpdatedAt || cached.timestamp) : null,
+          isCached: true,
+          isOffline: true
+        });
+      });
+
+      window.addEventListener('online', () => {
+        if (!isWeatherLocationOff) {
+          requestLiveWeatherLocation(true, true);
+          startLiveLocationWatch();
+        }
+      });
+
+      window.addEventListener('beforeunload', stopLiveLocationWatch);
+      window.addEventListener('pagehide', stopLiveLocationWatch);
     }
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initLiveLocationWeatherListener);
@@ -15589,73 +15899,10 @@
     }
     async function fetchLiveWeather(district) {
       if (navigator.geolocation) {
-        requestLiveWeatherLocation();
+        requestLiveWeatherLocation(false, true);
         return;
       }
-      const cleanDistrict = (district || 'ঢাকা').replace(' জেলা', '').trim();
-      selectedDistrictName = cleanDistrict;
-      const distEl = document.getElementById('weatherDistrict');
-      if (distEl) distEl.innerText = cleanDistrict;
-
-      const refreshBtn = document.getElementById('weatherRefreshBtn');
-      if (refreshBtn) refreshBtn.classList.add('spinning');
-
-      const coord = districtCoords[cleanDistrict] || { lat: 23.8103, lon: 90.4125, en: 'Dhaka' };
-      const apiKey = '689052eda359281e3e2daff40d3dc623';
-
-      try {
-        const [currRes, foreRes] = await Promise.allSettled([
-          fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${coord.lat}&lon=${coord.lon}&appid=${apiKey}&units=metric`),
-          fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${coord.lat}&lon=${coord.lon}&appid=${apiKey}&units=metric`)
-        ]);
-
-        let currData = null;
-        let foreData = null;
-
-        if (currRes.status === 'fulfilled' && currRes.value.ok) {
-          currData = await currRes.value.json();
-        }
-        if (foreRes.status === 'fulfilled' && foreRes.value.ok) {
-          foreData = await foreRes.value.json();
-        }
-
-        if (currData && currData.main) {
-          const temp = Math.round(currData.main.temp);
-          const hum = currData.main.humidity;
-          const wind = Math.round((currData.wind?.speed || 2.5) * 3.6);
-          const wObj = (currData.weather && currData.weather[0]) || {};
-          const condBn = translateConditionBn(wObj.main, wObj.description);
-          const iconConfig = getWeatherIconClass(condBn);
-
-          let rainProb = 20;
-          if (foreData && foreData.list && foreData.list.length > 0) {
-            const firstPop = foreData.list[0].pop;
-            if (firstPop !== undefined) rainProb = Math.round(firstPop * 100);
-          }
-
-          document.getElementById('tempValue').innerText = toBangla(temp);
-          document.getElementById('humidityValue').innerText = toBangla(hum) + '%';
-          document.getElementById('windValue').innerText = toBangla(wind) + ' কিমি/ঘ';
-          document.getElementById('rainValue').innerText = toBangla(rainProb) + '%';
-          document.getElementById('weatherCondition').innerText = condBn;
-          const condIcon = document.getElementById('weatherConditionIcon');
-          if (condIcon) {
-            condIcon.className = 'fa-solid ' + iconConfig.icon;
-            condIcon.style.color = iconConfig.color;
-          }
-        }
-
-        if (foreData && foreData.list) {
-          render5DayForecastFromApi(foreData.list, currData);
-        } else {
-          renderFallback5DayForecast(cleanDistrict);
-        }
-      } catch (err) {
-        console.warn('Live weather fetch fallback:', err);
-        renderFallbackWeather(cleanDistrict);
-      } finally {
-        if (refreshBtn) refreshBtn.classList.remove('spinning');
-      }
+      renderLocationOffWeather();
     }
 
     function render5DayForecastFromApi(list, currData) {
@@ -15750,10 +15997,10 @@
     }
 
     async function manualRefreshWeather() {
-      const dist = selectedDistrictName || 'ঢাকা';
+      const cached = window._lastValidWeather || getValidWeatherFromCache();
       const now = new Date();
-      const cachedTimeStr = localStorage.getItem('krishi_weather_last_fetch_' + dist);
-      let lastCall = lastWeatherApiCallTime ? new Date(lastWeatherApiCallTime) : (cachedTimeStr ? new Date(cachedTimeStr) : null);
+      const lastTs = cached ? (cached.lastWeatherUpdatedAt || cached.lastUpdatedTimestamp || cached.timestamp || 0) : 0;
+      const lastCall = lastWeatherApiCallTime ? new Date(lastWeatherApiCallTime) : (lastTs ? new Date(lastTs) : null);
 
       if (lastCall && !isNaN(lastCall.getTime())) {
         const diffMinutes = Math.floor((now.getTime() - lastCall.getTime()) / (1000 * 60));
@@ -15773,9 +16020,8 @@
       if (refreshBtn) refreshBtn.classList.add('spinning');
 
       try {
-        await fetchLiveWeather(dist);
+        requestLiveWeatherLocation(false, true);
         lastWeatherApiCallTime = new Date().toISOString();
-        localStorage.setItem('krishi_weather_last_fetch_' + dist, lastWeatherApiCallTime);
         showAppLogoDialog(
           'সফল হয়েছে!',
           'আবহাওয়ার তথ্য সফলভাবে আপডেট হয়েছে।',
@@ -25566,7 +25812,11 @@
       showInitialLoaders();
       updateDynamicGreeting();
       setInterval(updateDynamicGreeting, 60000);
-      requestLiveWeatherLocation();
+      if (!isWeatherCacheFresh()) {
+        requestLiveWeatherLocation(!!getValidWeatherFromCache());
+      } else {
+        restoreLastValidWeatherIfAvailable();
+      }
       renderCommunityPosts();
       updateNotificationBadge();
       initFirestoreLiveSync();

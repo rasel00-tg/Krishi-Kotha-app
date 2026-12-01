@@ -17,6 +17,7 @@ import 'screens/expert_helpline_management_screen.dart';
 import 'screens/admin_income_expense_history_page.dart';
 import 'screens/seed_monitoring_screen.dart';
 import 'screens/irrigation_monitoring_screen.dart';
+import 'screens/admin_profile_screen.dart';
 
 class AdminMainScreen extends StatefulWidget {
   const AdminMainScreen({super.key});
@@ -28,6 +29,8 @@ class AdminMainScreen extends StatefulWidget {
 class _AdminMainScreenState extends State<AdminMainScreen> {
   int _selectedIndex = 0;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final ValueNotifier<double> _headerOpacity = ValueNotifier<double>(1.0);
+  int _profileRefreshKey = 0;
   late final List<Widget> _screens;
 
   final List<String> _titles = [
@@ -45,13 +48,17 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
     'হোমপেজ – কৃষি আয়-ব্যায় হিস্ট্রি কন্ট্রোল',
     'হোমপেজ – বীজের তথ্য মনিটরিং',
     'হোমপেজ – সেচ ট্র্যাকার মনিটরিং',
+    'এডমিন প্রোফাইল',
   ];
 
   @override
   void initState() {
     super.initState();
     _screens = [
-      DashboardScreen(onNavigate: _onNavigate),
+      DashboardScreen(
+        onNavigate: _onNavigate,
+        onHeaderOpacityChanged: (val) => _headerOpacity.value = val,
+      ),
       const UserManagementScreen(),
       const NotificationsManagementScreen(),
       const MarketPricesManagementScreen(),
@@ -65,7 +72,16 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       const AdminIncomeExpenseHistoryPage(),
       const SeedMonitoringScreen(),
       const IrrigationMonitoringScreen(),
+      AdminProfileScreen(
+        onProfileUpdated: () => setState(() => _profileRefreshKey++),
+      ),
     ];
+  }
+
+  @override
+  void dispose() {
+    _headerOpacity.dispose();
+    super.dispose();
   }
 
   void _onNavigate(int index) {
@@ -88,6 +104,7 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
               child: AdminSidebar(
                 selectedIndex: _selectedIndex,
                 onItemSelected: _onNavigate,
+                onProfileTap: () => _onNavigate(14),
               ),
             )
           : null,
@@ -98,16 +115,46 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
             AdminSidebar(
               selectedIndex: _selectedIndex,
               onItemSelected: _onNavigate,
+              onProfileTap: () => _onNavigate(14),
             ),
 
           // Main View Body
           Expanded(
             child: Column(
               children: [
-                AdminHeader(
-                  title: _titles[_selectedIndex],
-                  onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                ),
+                if (_selectedIndex == 0)
+                  ValueListenableBuilder<double>(
+                    valueListenable: _headerOpacity,
+                    builder: (context, op, _) {
+                      if (op <= 0.01) return const SizedBox.shrink();
+                      return IgnorePointer(
+                        ignoring: op <= 0.02,
+                        child: Opacity(
+                          opacity: op,
+                          child: Transform.translate(
+                            offset: Offset(0, -(1 - op) * 18),
+                            child: AdminHeader(
+                              key: ValueKey(_profileRefreshKey),
+                              title: _titles[_selectedIndex],
+                              onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                else if (isMobile)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                      child: IconButton(
+                        icon: const Icon(Icons.menu_rounded, color: AdminColors.textPrimary),
+                        onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                        tooltip: 'মেনু খুলুন',
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: IndexedStack(
                     index: _selectedIndex,

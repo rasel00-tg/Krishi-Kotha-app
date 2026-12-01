@@ -848,14 +848,24 @@ class DiseaseDetectionService {
           if (map['user_phone'] == null || (map['user_phone'] as String).isEmpty) {
             map['user_phone'] = uMap['phone'] ?? '';
           }
+          if (map['user_email'] == null || (map['user_email'] as String).isEmpty) {
+            map['user_email'] = uMap['email'] ?? '';
+          }
           if (map['user_name'] == null || (map['user_name'] as String).isEmpty) {
             map['user_name'] = uMap['name'] ?? '';
+          }
+          if (map['user_district'] == null || (map['user_district'] as String).isEmpty) {
+            map['user_district'] = uMap['district'] ?? '';
           }
         } catch (_) {}
       }
       if (map['user_phone'] == null || (map['user_phone'] as String).isEmpty) {
         map['user_phone'] = 'গেস্ট ইউজার';
       }
+      map['userName'] = map['user_name'] ?? 'কৃষক ভাই';
+      map['userPhone'] = map['user_phone'] ?? '';
+      map['userEmail'] = map['user_email'] ?? '';
+      map['userDistrict'] = map['user_district'] ?? '';
 
       // ১. নির্দিষ্ট ইউজারের অ্যাকাউন্ট-ভিত্তিক সাব-কালেকশন: users/{uid}/disease_detection_history
       await _firestore
@@ -1063,7 +1073,10 @@ class DiseaseDetectionService {
             .doc(userId)
             .collection('disease_detection_history')
             .doc(id)
-            .set({'isDeletedByUser': true}, SetOptions(merge: true));
+            .set({
+          'isDeletedByUser': true,
+          'deletedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       } catch (_) {}
       try {
         await _firestore
@@ -1071,14 +1084,20 @@ class DiseaseDetectionService {
             .doc(userId)
             .collection('krishimate_history')
             .doc(id)
-            .set({'isDeletedByUser': true}, SetOptions(merge: true));
+            .set({
+          'isDeletedByUser': true,
+          'deletedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       } catch (_) {}
     }
     try {
       await _firestore
           .collection(_collectionName)
           .doc(id)
-          .set({'isDeletedByUser': true}, SetOptions(merge: true));
+          .set({
+        'isDeletedByUser': true,
+        'deletedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
     } catch (_) {}
   }
 }

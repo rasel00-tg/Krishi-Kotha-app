@@ -6,6 +6,9 @@ class DailyForecast {
   final double tempMin;
   final int rainProbability;
   final String iconCode;
+  final String sunrise;
+  final String sunset;
+  final String iconUrl;
 
   const DailyForecast({
     required this.dayNameBn,
@@ -15,6 +18,9 @@ class DailyForecast {
     required this.tempMin,
     required this.rainProbability,
     required this.iconCode,
+    this.sunrise = '6:08 AM',
+    this.sunset = '5:15 PM',
+    this.iconUrl = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -25,6 +31,9 @@ class DailyForecast {
     'tempMin': tempMin,
     'rainProbability': rainProbability,
     'iconCode': iconCode,
+    'sunrise': sunrise,
+    'sunset': sunset,
+    'iconUrl': iconUrl,
   };
 
   factory DailyForecast.fromJson(Map<String, dynamic> json) => DailyForecast(
@@ -35,6 +44,9 @@ class DailyForecast {
     tempMin: (json['tempMin'] as num?)?.toDouble() ?? 20.0,
     rainProbability: (json['rainProbability'] as num?)?.toInt() ?? 0,
     iconCode: json['iconCode']?.toString() ?? 'sunny',
+    sunrise: json['sunrise']?.toString() ?? '6:08 AM',
+    sunset: json['sunset']?.toString() ?? '5:15 PM',
+    iconUrl: json['iconUrl']?.toString() ?? '',
   );
 }
 
@@ -49,6 +61,13 @@ class WeatherInfoModel {
   final String farmingAdvice;
   final List<DailyForecast> fiveDayForecast;
   final DateTime? fetchedAt;
+  final double? lat;
+  final double? lon;
+  final double? accuracyMeters;
+  final double uv;
+  final String windDir;
+  final String sunrise;
+  final String sunset;
 
   // ৩-দিনের জন্য ব্যাকওয়ার্ড কম্প্যাটিবিলিটি প্রোপার্টি
   List<DailyForecast> get threeDayForecast => fiveDayForecast.take(3).toList();
@@ -64,6 +83,13 @@ class WeatherInfoModel {
     required this.farmingAdvice,
     required this.fiveDayForecast,
     this.fetchedAt,
+    this.lat,
+    this.lon,
+    this.accuracyMeters,
+    this.uv = 0.0,
+    this.windDir = '',
+    this.sunrise = '6:08 AM',
+    this.sunset = '5:15 PM',
   });
 
   Map<String, dynamic> toJson() => {
@@ -77,6 +103,13 @@ class WeatherInfoModel {
     'farmingAdvice': farmingAdvice,
     'fiveDayForecast': fiveDayForecast.map((f) => f.toJson()).toList(),
     'fetchedAt': fetchedAt?.toIso8601String(),
+    'lat': lat,
+    'lon': lon,
+    'accuracyMeters': accuracyMeters,
+    'uv': uv,
+    'windDir': windDir,
+    'sunrise': sunrise,
+    'sunset': sunset,
   };
 
   factory WeatherInfoModel.fromJson(Map<String, dynamic> json) => WeatherInfoModel(
@@ -93,5 +126,12 @@ class WeatherInfoModel {
             .toList() ??
         [],
     fetchedAt: json['fetchedAt'] != null ? DateTime.tryParse(json['fetchedAt'].toString()) : null,
+    lat: (json['lat'] as num?)?.toDouble(),
+    lon: (json['lon'] as num?)?.toDouble(),
+    accuracyMeters: (json['accuracyMeters'] as num?)?.toDouble(),
+    uv: (json['uv'] as num?)?.toDouble() ?? 0.0,
+    windDir: json['windDir']?.toString() ?? '',
+    sunrise: json['sunrise']?.toString() ?? '6:08 AM',
+    sunset: json['sunset']?.toString() ?? '5:15 PM',
   );
 }

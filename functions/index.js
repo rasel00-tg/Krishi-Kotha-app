@@ -176,3 +176,89 @@ exports.scheduledIrrigationHourlySync = functions.pubsub
       console.error('Error during scheduledIrrigationHourlySync:', err);
     }
   });
+
+/**
+ * Secure Backend Proxy for WeatherAPI.com 5-Day Forecast & Current Weather
+ * WEATHER_API_KEY is stored strictly in Backend Environment Variable (process.env.WEATHER_API_KEY)
+ */
+exports.getWeatherForecast = functions.https.onRequest(async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.set('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).send('');
+  }
+
+  if (req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const lat = parseFloat(req.query.lat);
+  const lon = parseFloat(req.query.lon);
+
+  if (Number.isNaN(lat) || Number.isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    return res.status(400).json({ error: 'Valid lat and lon query parameters are required' });
+  }
+
+  const apiKey = process.env.WEATHER_API_KEY;
+  if (!apiKey || apiKey === 'YOUR_WEATHER_API_KEY') {
+    return res.status(503).json({ error: 'WEATHER_API_KEY environment variable is not configured on backend' });
+  }
+
+  try {
+    const url = `https://api.weatherapi.com/v1/forecast.json?key=${encodeURIComponent(apiKey)}&q=${lat},${lon}&days=5&aqi=no&alerts=yes&lang=bn`;
+    const upstream = await fetch(url);
+    if (!upstream.ok) {
+      const status = upstream.status;
+      return res.status(status >= 400 && status < 600 ? status : 502).json({
+        error: 'WeatherAPI upstream error',
+        status,
+      });
+    }
+
+    const data = await upstream.json();
+    const cur = data.current || {};
+    const forecastDays = (data.forecast && Array.isArray(data.forecast.forecastday))
+      ? data.forecast.forecastday.map((fd) => ({
+          date: fd.date || '',
+          day: {
+            maxtemp_c: fd.day?.maxtemp_c,
+            mintemp_c: fd.day?.mintemp_c,
+            daily_chance_of_rain: fd.day?.daily_chance_of_rain ?? 0,
+            condition: {
+              text: fd.day?.condition?.text || '',
+              icon: fd.day?.condition?.icon || '',
+            },
+          },
+          astro: {
+            sunrise: fd.astro?.sunrise || '',
+            sunset: fd.astro?.sunset || '',
+          },
+        }))
+      : [];
+
+    res.set('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({
+      current: {
+        temp_c: cur.temp_c,
+        feelslike_c: cur.feelslike_c,
+        humidity: cur.humidity,
+        wind_kph: cur.wind_kph,
+        wind_dir: cur.wind_dir || '',
+        condition: {
+          text: cur.condition?.text || '',
+          icon: cur.condition?.icon || '',
+        },
+        uv: cur.uv ?? 0,
+      },
+      forecast: {
+        forecastday: forecastDays,
+      },
+      alerts: data.alerts || { alert: [] },
+    });
+  } catch (err) {
+    console.error('WeatherAPI proxy error:', err);
+    return res.status(500).json({ error: 'Failed to fetch weather from upstream' });
+  }
+});
