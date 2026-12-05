@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
@@ -13,9 +13,11 @@ import '../../core/utils/bangla_number_converter.dart';
 import '../../core/utils/district_data.dart';
 import '../../data/services/firebase_service.dart';
 import '../../data/services/r2_storage_service.dart';
-import '../../core/widgets/app_unified_dialog.dart';
+import '../../global_popup/global_popup.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/weather_provider.dart';
+import 'update_login_id_screen.dart';
+import 'user_profile_screen.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -27,6 +29,26 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
 
+  String _formatCredentialStatus(dynamic raw) {
+    if (raw == null) return 'লক করা (পরিবর্তনের জন্য লগইন আইডি আপডেট দেখুন)';
+    DateTime? dt;
+    if (raw is Timestamp) dt = raw.toDate();
+    else if (raw is DateTime) dt = raw;
+    else if (raw is String) dt = DateTime.tryParse(raw);
+    if (dt == null) return 'সর্বশেষ আপডেট সংরক্ষিত';
+    return 'সর্বশেষ আপডেট: ${toBanglaDigits(DateFormat('dd/MM/yyyy').format(dt))}';
+  }
+
+  Widget _buildStatusLabel(String status) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        status,
+        style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted, fontWeight: FontWeight.w500),
+      ),
+    );
+  }
+
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
@@ -37,6 +59,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String _selectedUpazila = 'শেরপুর';
 
   bool _isInitialized = false;
+  bool _hasSyncedFromFirestore = false;
+  String _lastSyncedDocSignature = '';
   bool _isSubmitting = false;
   Uint8List? _pickedImageBytes;
   String _pickedImageName = '';
@@ -59,8 +83,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   void _populateInitialData(Map<String, dynamic>? data, dynamic authUser) {
-    if (_isInitialized) return;
-
     final name = data?['name']?.toString() ?? authUser?.name ?? '';
     final phone = data?['phone']?.toString() ?? authUser?.phone ?? '';
     final email = data?['email']?.toString() ?? authUser?.email ?? '';
@@ -68,7 +90,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final upazila = data?['upazila']?.toString() ?? authUser?.upazila ?? '';
     final village = data?['village']?.toString() ?? data?['village_name']?.toString() ?? authUser?.village ?? '';
     final occupation = data?['occupation']?.toString() ?? authUser?.occupation ?? 'কৃষক';
-    final photo = data?['photo_url']?.toString() ?? data?['photoUrl']?.toString() ?? data?['image_url']?.toString() ?? '';
+    final photo = resolveProfilePhotoUrl(data);
+
+    if (data != null) {
+      final signature = '$name|$phone|$email|$district|$upazila|$village|$occupation|$photo';
+      if (_hasSyncedFromFirestore && _lastSyncedDocSignature == signature) {
+        return;
+      }
+      _hasSyncedFromFirestore = true;
+      _lastSyncedDocSignature = signature;
+    } else if (_isInitialized) {
+      return;
+    }
 
     _nameController.text = name != 'কৃষক ভাই' && name != 'শ্রদ্ধেয় কৃষক ভাই' ? name : '';
     _phoneController.text = phone;
@@ -77,8 +110,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _occupationController.text = occupation;
     _currentPhotoUrl = photo;
 
-    if (district.isNotEmpty && BangladeshLocationData.districts.contains(district)) {
-      _selectedDistrict = district;
+    final cleanDistrict = district.replaceAll(' জেলা', '').trim();
+    if (cleanDistrict.isNotEmpty && BangladeshLocationData.districts.contains(cleanDistrict)) {
+      _selectedDistrict = cleanDistrict;
     } else {
       _selectedDistrict = BangladeshLocationData.districts.first;
     }
@@ -128,11 +162,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   void _showRateLimitDialog(int remainingDays) {
     final remainingDaysBangla = BanglaNumberConverter.toBangla(remainingDays.toString());
-    AppUnifiedDialog.showWarning(
+    GlobalPopup.warning(
       context,
       title: 'প্রোফাইল আপডেট সীমাবদ্ধতা',
       message: 'আপনি প্রতি ১ মাসে একবার প্রোফাইল আপডেট করতে পারবেন। পরবর্তী আপডেটের জন্য আর $remainingDaysBangla দিন অপেক্ষা করুন।',
       buttonText: 'বুঝেছি',
+      useRootNavigator: true,
     );
   }
 
@@ -259,8 +294,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       _isSubmitting = true;
     });
 
-    // 5. Guaranteed Dismissal Architecture with AppUnifiedDialog
-    final loading = AppUnifiedDialog.showLoading(context, message: 'প্রোফাইল আপডেট হচ্ছে....');
+    // 5. GlobalPopup Loading Architecture
+    GlobalPopup.showLoading(context, message: 'প্রোফাইল তথ্য আপডেট হচ্ছে...');
 
     bool isSuccess = false;
 
@@ -294,6 +329,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         updateData['photo_url'] = uploadedUrl;
         updateData['photoUrl'] = uploadedUrl;
         updateData['image_url'] = uploadedUrl;
+        updateData['imageUrl'] = uploadedUrl;
+        try {
+          await NetworkImage(uploadedUrl).evict();
+          await CachedNetworkImage.evictFromCache(uploadedUrl);
+        } catch (_) {}
       }
 
       // Update Firestore Document
@@ -304,10 +344,33 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             .set(updateData, SetOptions(merge: true));
       }
 
-      // Update weather provider location
+      // Update AuthProvider & local cache + weather provider location
       if (mounted) {
-        final weatherProvider = Provider.of<WeatherProvider>(context, listen: false);
-        weatherProvider.updateDistrict(_selectedDistrict);
+        final authProvider = Provider.of<AuthProvider>(context, listen: false);
+        final existing = authProvider.user;
+        if (existing != null) {
+          await authProvider.setUser(
+            existing.copyWith(
+              name: _nameController.text.trim(),
+              phone: _phoneController.text.trim(),
+              email: _emailController.text.trim(),
+              district: _selectedDistrict,
+              upazila: _selectedUpazila,
+              village: _villageController.text.trim(),
+              occupation: _occupationController.text.trim().isNotEmpty
+                  ? _occupationController.text.trim()
+                  : 'কৃষক',
+            ),
+          );
+        }
+        if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
+          _currentPhotoUrl = uploadedUrl;
+          _pickedImageBytes = null;
+        }
+        if (mounted) {
+          final weatherProvider = Provider.of<WeatherProvider>(context, listen: false);
+          weatherProvider.updateDistrict(_selectedDistrict);
+        }
       }
 
       isSuccess = true;
@@ -315,8 +378,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       debugPrint("Profile update error: $err");
       isSuccess = false;
     } finally {
-      // GUARANTEED 100% DISMISSAL of loading dialog
-      loading.dismiss();
+      // GUARANTEED 100% DISMISSAL of GlobalPopup loading dialog
+      if (mounted) {
+        GlobalPopup.hideLoading(context);
+      }
 
       // Always reset submitting state to instantly restore touch interactivity
       if (mounted) {
@@ -326,23 +391,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       }
     }
 
-    // 6. Show Success or Non-blocking Failure Dialog
+    // 6. Show Success or Error via GlobalPopup
     if (isSuccess && mounted) {
-      await AppUnifiedDialog.showSuccess(
+      await GlobalPopup.success(
         context,
         title: 'সফল হয়েছে!',
         message: 'আপনার প্রোফাইল তথ্য সফলভাবে আপডেট হয়েছে!',
-        onConfirm: () {
+        useRootNavigator: true,
+        onPressed: () {
           if (mounted) {
             Navigator.of(context).pop(); // Safely return to menu screen
           }
         },
       );
     } else if (mounted) {
-      await AppUnifiedDialog.showError(
+      await GlobalPopup.error(
         context,
         title: 'আপডেট ব্যর্থ হয়েছে',
         message: 'প্রোফাইল আপডেট ব্যর্থ হয়েছে। অনুগ্রহ করে ইন্টারনেট সংযোগ চেক করে আবার চেষ্টা করুন।',
+        useRootNavigator: true,
       );
     }
   }
@@ -461,22 +528,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                           height: double.infinity,
                                         )
                                       : (_currentPhotoUrl.trim().isNotEmpty
-                                          ? CachedNetworkImage(
-                                              imageUrl: _currentPhotoUrl.trim(),
-                                              fit: BoxFit.cover,
-                                              width: double.infinity,
-                                              height: double.infinity,
-                                              placeholder: (_, __) => Container(
-                                                color: const Color(0xFFE8F5E9),
-                                                child: const Center(
-                                                  child: SizedBox(
-                                                    width: 24,
-                                                    height: 24,
-                                                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
-                                                  ),
-                                                ),
-                                              ),
-                                              errorWidget: (_, __, ___) => _buildAvatarFallback(),
+                                          ? buildResolvedProfileImage(
+                                              photoUrl: _currentPhotoUrl.trim(),
+                                              size: 108,
+                                              memCacheSize: 256,
+                                              fallback: _buildAvatarFallback(),
                                             )
                                           : _buildAvatarFallback()),
                                 ),
@@ -751,16 +807,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       height: 52,
                       child: ElevatedButton.icon(
                         onPressed: _isSubmitting ? null : () => _submitProfileUpdate(activeUid),
-                        icon: _isSubmitting
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
-                              )
-                            : const Icon(Icons.cloud_upload_outlined, size: 20),
-                        label: Text(
-                          _isSubmitting ? 'আপডেট হচ্ছে....' : 'আপডেট সাবমিট করুন',
-                          style: const TextStyle(
+                        icon: const Icon(Icons.cloud_upload_outlined, size: 20),
+                        label: const Text(
+                          'আপডেট সাবমিট করুন',
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.2,
@@ -802,11 +852,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   static const TextStyle _phoneInputStyle = TextStyle(
+    fontFamily: 'TiroBangla',
+    fontFamilyFallback: ['HindSiliguri', 'Noto Sans Bengali', 'Roboto', 'sans-serif'],
     fontSize: 15.0,
     height: 1.25,
     fontWeight: FontWeight.w500,
-    fontFamily: 'Roboto',
-    letterSpacing: 1.5,
+    letterSpacing: 1.0,
     color: AppColors.textPrimary,
     fontFeatures: [
       ui.FontFeature.tabularFigures(),
@@ -815,6 +866,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   );
 
   static const StrutStyle _phoneStrutStyle = StrutStyle(
+    fontFamily: 'TiroBangla',
     fontSize: 15.0,
     height: 1.25,
     leading: 0,
@@ -822,12 +874,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   );
 
   static const TextStyle _uniformInputStyle = TextStyle(
-    fontFamily: 'HindSiliguri',
-    fontFamilyFallback: ['Roboto', 'sans-serif'],
+    fontFamily: 'TiroBangla',
+    fontFamilyFallback: ['HindSiliguri', 'Noto Sans Bengali', 'Roboto', 'sans-serif'],
     fontSize: 15.0,
     height: 1.3,
     fontWeight: FontWeight.w500,
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
     color: AppColors.textPrimary,
     fontFeatures: [
       ui.FontFeature.tabularFigures(),
@@ -836,7 +888,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   );
 
   static const StrutStyle _uniformStrutStyle = StrutStyle(
-    fontFamily: 'HindSiliguri',
+    fontFamily: 'TiroBangla',
     fontSize: 15.0,
     height: 1.3,
     leading: 0,

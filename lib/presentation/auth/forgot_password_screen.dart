@@ -456,7 +456,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => _openForgotGmailDialog(context),
+                      onPressed: () => setState(() => _showPhoneSearch = !_showPhoneSearch),
                       style: TextButton.styleFrom(
                         padding: EdgeInsets.zero,
                         minimumSize: Size.zero,
@@ -1044,7 +1044,7 @@ class _ForgotGmailDialogState extends State<_ForgotGmailDialog> {
                 ],
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: '01XXXXXXXXX',
+                  hintText: '০১৭১১০০০০০০',
                   hintStyle: const TextStyle(
                     fontFamily: 'Roboto',
                     fontSize: 15.0,

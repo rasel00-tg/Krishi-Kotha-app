@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import '../../core/utils/district_data.dart';
 import '../models/crop_model.dart';
 import '../models/pest_disease_model.dart';
 import '../models/market_price_model.dart';
@@ -67,8 +68,8 @@ class FirestoreService {
   // ==================== CROPS ====================
   Stream<List<CropModel>> getCropsStream({String? category, int limit = 100}) {
     return FirebaseFirestore.instance.collection('crops').limit(limit).snapshots().map((snapshot) {
-      if (snapshot.docs.isEmpty) return const [];
-      final List<CropModel> list = [];
+      if (snapshot.docs.isEmpty) return const <CropModel>[];
+      List<CropModel> list = [];
       for (final doc in snapshot.docs) {
         try {
           list.add(CropModel.fromFirestore(doc));
@@ -244,7 +245,7 @@ class FirestoreService {
     );
 
     if (FirebaseService.isFirebaseInitialized && _db != null) {
-      await _db.collection('community_posts').doc(newPost.postId).set(newPost.toMap());
+      await _db!.collection('community_posts').doc(newPost.postId).set(newPost.toMap());
     } else {
       _fallbackPosts = [newPost, ..._fallbackPosts];
       _postsController.add(_fallbackPosts);
@@ -256,8 +257,8 @@ class FirestoreService {
     required String userId,
   }) async {
     if (FirebaseService.isFirebaseInitialized && _db != null) {
-      final postRef = _db.collection('community_posts').doc(postId);
-      await _db.runTransaction((transaction) async {
+      final postRef = _db!.collection('community_posts').doc(postId);
+      await _db!.runTransaction((transaction) async {
         final snapshot = await transaction.get(postRef);
         if (!snapshot.exists) return;
         final data = snapshot.data() ?? {};
@@ -299,7 +300,7 @@ class FirestoreService {
   // ==================== COMMENTS ====================
   Stream<List<CommentModel>> getCommentsStream(String postId) {
     if (FirebaseService.isFirebaseInitialized && _db != null) {
-      return _db
+      return _db!
           .collection('community_posts')
           .doc(postId)
           .collection('comments')
@@ -327,14 +328,14 @@ class FirestoreService {
     );
 
     if (FirebaseService.isFirebaseInitialized && _db != null) {
-      await _db
+      await _db!
           .collection('community_posts')
           .doc(postId)
           .collection('comments')
           .doc(comment.commentId)
           .set(comment.toMap());
 
-      await _db.collection('community_posts').doc(postId).update({
+      await _db!.collection('community_posts').doc(postId).update({
         'commentsCount': FieldValue.increment(1),
       });
     } else {
@@ -426,7 +427,7 @@ class FirestoreService {
     );
 
     if (FirebaseService.isFirebaseInitialized && _db != null) {
-      await _db.collection('support_tickets').doc(ticket.ticketId).set(ticket.toMap());
+      await _db!.collection('support_tickets').doc(ticket.ticketId).set(ticket.toMap());
     } else {
       _fallbackTickets.insert(0, ticket);
       _supportController.add(_fallbackTickets);
@@ -441,7 +442,7 @@ class FirestoreService {
         .limit(limit)
         .snapshots()
         .map((snapshot) {
-      if (snapshot.docs.isEmpty) return const [];
+      if (snapshot.docs.isEmpty) return const <NotificationModel>[];
       final List<NotificationModel> list = [];
       for (final doc in snapshot.docs) {
         try {

@@ -20,7 +20,7 @@ class MarketFeedbackDialog extends StatefulWidget {
     String? customMessage,
   }) async {
     if (!context.mounted) return;
-    return showGeneralDialog(
+    await showGeneralDialog(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'MarketFeedbackDialog',

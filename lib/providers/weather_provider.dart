@@ -1,26 +1,24 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../core/utils/bangla_number_converter.dart';
-import '../core/widgets/app_warning_dialog.dart';
 import '../data/models/weather_info_model.dart';
 import '../data/services/weather_service.dart';
 
-class WeatherProvider extends ChangeNotifier {
+class WeatherProvider extends ChangeNotifier with WidgetsBindingObserver {
   WeatherInfoModel? _weatherInfo;
   bool _isLoading = false;
   String? _errorMessage;
-  String _selectedDistrict = 'ওয়েদার লোড হচ্ছে...';
+  String _selectedDistrict = 'লোকেশন লোড হচ্ছে...';
   DateTime? _lastApiCallTime;
 
   bool _isLocationDisabled = false;
   bool _isOffline = false;
   bool _isShowingCached = false;
   double? _accuracyMeters;
-  String _locationStatus = 'Waiting';
+  String _locationStatus = 'অপেক্ষা করছে';
   Timer? _autoUpdateTimer;
   StreamSubscription<Position>? _positionStreamSub;
   StreamSubscription<ServiceStatus>? _serviceStatusSub;
@@ -29,7 +27,7 @@ class WeatherProvider extends ChangeNotifier {
   bool get isOffline => _isOffline;
   bool get isShowingCached => _isShowingCached;
   double? get accuracyMeters => _accuracyMeters ?? _weatherInfo?.accuracyMeters;
-  String get locationStatus => _isOffline ? 'Offline' : (_isLocationDisabled ? 'Permission Required' : _locationStatus);
+  String get locationStatus => _isOffline ? 'অফলাইন' : (_isLocationDisabled ? 'অনুমতি প্রয়োজন' : _locationStatus);
   WeatherInfoModel? get weatherInfo => _weatherInfo;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
@@ -42,97 +40,106 @@ class WeatherProvider extends ChangeNotifier {
     if (dt == null) return 'শেষ আপডেট: --';
     int h = dt.hour;
     final m = dt.minute.toString().padLeft(2, '0');
-    final ampm = h >= 12 ? 'PM' : 'AM';
+    final ampm = h >= 12 ? 'অপরাহ্ণ' : 'পূর্বাহ্ণ';
     h = h % 12;
     if (h == 0) h = 12;
-    return 'শেষ আপডেট: $h:$m $ampm';
+    return 'শেষ আপডেট: ${toBanglaDigits(h)}:${toBanglaDigits(m)} $ampm';
   }
 
   WeatherProvider() {
+    WidgetsBinding.instance.addObserver(this);
     _initWeatherWithCacheAndLiveGps();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      refreshWeatherInBackground();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autoUpdateTimer?.cancel();
     _positionStreamSub?.cancel();
     _serviceStatusSub?.cancel();
     super.dispose();
   }
 
-  /// ০ মিলিসেকেন্ডে ইনস্ট্যান্ট ক্যাশ লোড এবং প্রতি ১০ মিনিটে ও লোকেশন পরিবর্তনে অটো-আপডেট
+  /// ০ মিলিসেকেন্ডে ইনস্ট্যান্ট ক্যাশ লোড এবং ১ ঘণ্টা ওয়েদার / ১০ মিনিট লোকেশন ক্যাশ নীতিমালা
   Future<void> _initWeatherWithCacheAndLiveGps() async {
-    bool isCacheFresh = false;
+    bool isWeatherFresh = false;
+    bool isLocationFresh = false;
     try {
-      final cached = await WeatherService.getLastValidGpsWeather();
-      if (cached != null) {
-        _weatherInfo = cached;
-        _selectedDistrict = cached.district;
-        _lastApiCallTime = cached.fetchedAt;
-        _accuracyMeters = cached.accuracyMeters;
-        _isLocationDisabled = false;
-        _isShowingCached = true;
-        _locationStatus = 'Updated';
+      // আগে ডিভাইস/ব্রাউজারের লোকেশন সার্ভিস ও পারমিশন চেক: বন্ধ/ডিনাইড থাকলে পুরোনো ক্যাশ দেখাবে না
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      final permission = await Geolocator.checkPermission();
+      if (!serviceEnabled ||
+          permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        _isLocationDisabled = true;
+        _weatherInfo = null;
+        _accuracyMeters = null;
+        _selectedDistrict = 'লোকেশন চালু নেই';
+        _locationStatus = 'অনুমতি প্রয়োজন';
+        _isLoading = false;
         notifyListeners();
-
-        if (cached.fetchedAt != null &&
-            DateTime.now().difference(cached.fetchedAt!).inMinutes < 10) {
-          isCacheFresh = true;
-        }
       } else {
-        _selectedDistrict = 'ওয়েদার লোড হচ্ছে...';
-        _locationStatus = 'Waiting';
+        final cached = await WeatherService.getLastValidGpsWeather();
+        isWeatherFresh = await WeatherService.isWeatherCacheFresh();
+        isLocationFresh = await WeatherService.isLocationCacheFresh();
+
+        if (cached != null) {
+          _weatherInfo = cached;
+          _selectedDistrict = cached.district;
+          _lastApiCallTime = await WeatherService.getWeatherLastUpdatedAt() ?? cached.fetchedAt;
+          _accuracyMeters = cached.accuracyMeters;
+          _isLocationDisabled = false;
+          _isShowingCached = true;
+          _locationStatus = 'আপডেট হয়েছে';
+          notifyListeners();
+        } else {
+          _selectedDistrict = 'লোকেশন লোড হচ্ছে...';
+          _locationStatus = 'অপেক্ষা করছে';
+        }
       }
     } catch (_) {}
 
-    // লোকেশন সার্ভিস অন/অফ স্ট্যাটাস স্ট্রিম (বন্ধ করে আবার চালু করলে স্বয়ংক্রিয়ভাবে ডিটেক্ট করবে)
+    // লোকেশন সার্ভিস অন/অফ স্ট্যাটাস স্ট্রিম (বন্ধ করে আবার চালু করলে স্বয়ংক্রিয়ভাবে ডিটেক্ট ও অটো-লোড করবে)
     _serviceStatusSub?.cancel();
-    try {
-      _serviceStatusSub = Geolocator.getServiceStatusStream().listen((status) {
-        if (status == ServiceStatus.enabled) {
-          _isLocationDisabled = false;
-          _locationStatus = 'Waiting';
-          notifyListeners();
-          determinePositionAndFetchWeather();
-        } else {
-          _isLocationDisabled = true;
-          _locationStatus = 'Permission Required';
-          notifyListeners();
-        }
-      });
-    } catch (_) {}
-
-    // প্রতি ১০ মিনিটে (10 * 60 * 1000 ms) সাইলেন্টলি ব্যাকগ্রাউন্ডে ফ্রেশ GPS ও ওয়েদার আপডেট
-    _autoUpdateTimer?.cancel();
-    _autoUpdateTimer = Timer.periodic(const Duration(minutes: 10), (_) {
-      refreshWeatherInBackground(forceIfElapsed: true);
-    });
-
-    if (isCacheFresh) {
-      // ১০ মিনিটের কম হলে অযথা ডুপ্লিকেট API কল নয়; শুধু লোকেশন পারমিশন ও >= 500m মুভমেন্ট চেক ও লাইভ স্ট্রিম চালু
+    if (!kIsWeb) {
       try {
-        final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-        final permission = await Geolocator.checkPermission();
-        if (!serviceEnabled ||
-            permission == LocationPermission.denied ||
-            permission == LocationPermission.deniedForever) {
-          _isLocationDisabled = true;
-          _locationStatus = 'Permission Required';
-          notifyListeners();
-          return;
-        }
-        _startPositionStream();
-        final lastPos = await Geolocator.getLastKnownPosition();
-        if (lastPos != null &&
-            WeatherService.hasSignificantLocationChange(
-              lastPos.latitude,
-              lastPos.longitude,
-              _weatherInfo?.lat,
-              _weatherInfo?.lon,
-            )) {
-          await fetchWeatherByCoords(lastPos.latitude, lastPos.longitude, null, lastPos.accuracy);
-        }
+        _serviceStatusSub = Geolocator.getServiceStatusStream().listen((status) {
+          if (status == ServiceStatus.enabled) {
+            _isLocationDisabled = false;
+            _isLoading = true;
+            _selectedDistrict = 'লোকেশন লোড হচ্ছে...';
+            _locationStatus = 'অপেক্ষা করছে';
+            notifyListeners();
+            determinePositionAndFetchWeather(forceRefresh: true);
+          } else {
+            _isLocationDisabled = true;
+            _weatherInfo = null;
+            _accuracyMeters = null;
+            _selectedDistrict = 'লোকেশন চালু নেই';
+            _locationStatus = 'অনুমতি প্রয়োজন';
+            notifyListeners();
+          }
+        });
       } catch (_) {}
+    }
+
+    _autoUpdateTimer?.cancel();
+    _autoUpdateTimer = null;
+
+    if (_isLocationDisabled) {
+      await determinePositionAndFetchWeather();
+      return;
+    }
+
+    // যদি ওয়েদার (< ১ ঘণ্টা) ও লোকেশন (< ১০ মিনিট) উভয়ই ফ্রেশ থাকে, কোনো GPS বা API কল নয়
+    if (_weatherInfo != null && isWeatherFresh && isLocationFresh) {
       return;
     }
 
@@ -179,7 +186,15 @@ class WeatherProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> determinePositionAndFetchWeather() async {
+  Future<void> determinePositionAndFetchWeather({bool forceRefresh = false}) async {
+    if (!forceRefresh && _weatherInfo != null) {
+      final weatherFresh = await WeatherService.isWeatherCacheFresh();
+      final locationFresh = await WeatherService.isLocationCacheFresh();
+      if (weatherFresh && locationFresh) {
+        return;
+      }
+    }
+
     bool serviceEnabled;
     LocationPermission permission;
 
@@ -187,6 +202,10 @@ class WeatherProvider extends ChangeNotifier {
     if (!serviceEnabled) {
       _isLocationDisabled = true;
       _isLoading = false;
+      _weatherInfo = null;
+      _accuracyMeters = null;
+      _selectedDistrict = 'লোকেশন চালু নেই';
+      _locationStatus = 'অনুমতি প্রয়োজন';
       notifyListeners();
       return;
     }
@@ -197,6 +216,10 @@ class WeatherProvider extends ChangeNotifier {
       if (permission == LocationPermission.denied) {
         _isLocationDisabled = true;
         _isLoading = false;
+        _weatherInfo = null;
+        _accuracyMeters = null;
+        _selectedDistrict = 'লোকেশন চালু নেই';
+        _locationStatus = 'অনুমতি প্রয়োজন';
         notifyListeners();
         return;
       }
@@ -205,37 +228,66 @@ class WeatherProvider extends ChangeNotifier {
     if (permission == LocationPermission.deniedForever) {
       _isLocationDisabled = true;
       _isLoading = false;
+      _weatherInfo = null;
+      _accuracyMeters = null;
+      _selectedDistrict = 'লোকেশন চালু নেই';
+      _locationStatus = 'অনুমতি প্রয়োজন';
       notifyListeners();
       return;
     }
 
-    // লোকেশন সার্ভিস ও পারমিশন অন আছে — কোনো অবস্থাতেই লোকেশন বন্ধ দেখাবে না
+    // লোকেশন সার্ভিস ও পারমিশন অন আছে — কোনো অবস্থাতেই ভুয়া লোকেশন দেখাবে না
     _isLocationDisabled = false;
     if (_weatherInfo == null) {
       _isLoading = true;
       notifyListeners();
     }
 
+    // ১ম ধাপ (সুপার-ফাস্ট): আগে getLastKnownPosition() থাকলে সাথে সাথে প্যারালাল API কল
     Position? position;
     try {
-      // ১ম ধাপ: High Accuracy (১০ সেকেন্ড)
+      position = await Geolocator.getLastKnownPosition();
+    } catch (_) {}
+
+    if (position != null) {
+      _accuracyMeters = position.accuracy;
+      await _fetchWeatherByCoordsInternal(
+        position.latitude,
+        position.longitude,
+        accuracyMeters: position.accuracy,
+        forceRefresh: forceRefresh,
+      );
+      _startPositionStream();
+      // ব্যাকগ্রাউন্ডে হাই-অ্যাকুরেসি GPS চেক ও ক্যাশ আপডেট
+      unawaited(_refreshHighAccuracyGpsInBackground());
+      return;
+    }
+
+    // ২য় ধাপ: getLastKnownPosition না থাকলে সরাসরি High/Best Accuracy GPS দিয়ে রিয়েল কোঅর্ডিনেট নেওয়া
+    try {
       position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 8),
         ),
       );
     } catch (_) {
       try {
-        // ২য় ধাপ: টাইমআউট হলে Medium Accuracy (১৫ সেকেন্ড)
         position = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 15),
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 6),
           ),
         );
       } catch (_) {
-        position = await Geolocator.getLastKnownPosition();
+        try {
+          position = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 5),
+            ),
+          );
+        } catch (_) {}
       }
     }
 
@@ -243,28 +295,84 @@ class WeatherProvider extends ChangeNotifier {
       _startPositionStream();
       if (_accuracyMeters == null || _accuracyMeters! > 50 || position.accuracy <= 150) {
         _accuracyMeters = position.accuracy;
-        await fetchWeatherByCoords(position.latitude, position.longitude, null, position.accuracy);
+        await _fetchWeatherByCoordsInternal(
+          position.latitude,
+          position.longitude,
+          accuracyMeters: position.accuracy,
+          forceRefresh: forceRefresh,
+        );
       } else {
         _isLoading = false;
         notifyListeners();
       }
+      // ব্যাকগ্রাউন্ডে হাই-অ্যাকুরেসি GPS দিয়ে সাইলেন্ট আপডেট
+      if (position.accuracy > 50) {
+        unawaited(_refreshHighAccuracyGpsInBackground());
+      }
     } else {
-      // জিপিএস ফিক্স হতে বিলম্ব বা সিগন্যাল ওয়ার্ম-আপের জন্য কখনোই লোকেশন বন্ধ দেখাবে না
+      // জিপিএস ফিক্স হতে বিলম্ব বা সিগন্যাল ওয়ার্ম-আপের জন্য কোনো ভুয়া লোকেশন দেখানো হবে না
       _isLoading = false;
-      _locationStatus = _weatherInfo != null ? 'Updated' : 'Waiting';
+      _locationStatus = _weatherInfo != null ? 'আপডেট হয়েছে' : 'অপেক্ষা করছে';
+      if (_weatherInfo == null) {
+        _selectedDistrict = 'লোকেশন লোড হচ্ছে...';
+      }
       notifyListeners();
     }
   }
 
-  Future<void> fetchWeatherByCoords(double lat, double lon, [String? locationName, double? accuracyMeters]) async {
+  /// ব্যাকগ্রাউন্ডে হাই-অ্যাকুরেসি GPS পেয়ে চুপচাপ SharedPreferences-এ আপডেট
+  Future<void> _refreshHighAccuracyGpsInBackground() async {
+    try {
+      final highPos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      final moved = WeatherService.hasSignificantLocationChange(
+        highPos.latitude,
+        highPos.longitude,
+        _weatherInfo?.lat,
+        _weatherInfo?.lon,
+      );
+      final betterAccuracy = _accuracyMeters == null || highPos.accuracy < _accuracyMeters!;
+      if (moved || betterAccuracy) {
+        _accuracyMeters = highPos.accuracy;
+        await fetchWeatherByCoords(highPos.latitude, highPos.longitude, null, highPos.accuracy);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> fetchWeatherByCoords(
+    double lat,
+    double lon, [
+    String? locationName,
+    double? accuracyMeters,
+  ]) {
+    return _fetchWeatherByCoordsInternal(
+      lat,
+      lon,
+      locationName: locationName,
+      accuracyMeters: accuracyMeters,
+      forceRefresh: false,
+    );
+  }
+
+  Future<void> _fetchWeatherByCoordsInternal(
+    double lat,
+    double lon, {
+    String? locationName,
+    double? accuracyMeters,
+    bool forceRefresh = false,
+  }) async {
     _isLocationDisabled = false;
     if (accuracyMeters != null) {
       _accuracyMeters = accuracyMeters;
     }
     if (_weatherInfo == null) {
-      _selectedDistrict = (locationName != null && locationName.isNotEmpty) ? locationName : 'ওয়েদার লোড হচ্ছে...';
+      _selectedDistrict = (locationName != null && locationName.isNotEmpty) ? locationName : 'লোকেশন লোড হচ্ছে...';
       _isLoading = true;
-      _locationStatus = 'Waiting';
+      _locationStatus = 'অপেক্ষা করছে';
       _errorMessage = null;
       notifyListeners();
     }
@@ -275,53 +383,77 @@ class WeatherProvider extends ChangeNotifier {
         lon: lon,
         accuracyMeters: _accuracyMeters,
         locationName: locationName,
-        forceRefresh: true,
+        forceRefresh: forceRefresh,
       );
       _weatherInfo = info;
       _selectedDistrict = info.district;
-      _lastApiCallTime = DateTime.now();
+      _lastApiCallTime = await WeatherService.getWeatherLastUpdatedAt() ?? info.fetchedAt ?? DateTime.now();
       _isLoading = false;
       _isOffline = false;
       _isShowingCached = false;
-      _locationStatus = 'Updated';
+      _locationStatus = 'আপডেট হয়েছে';
       _errorMessage = null;
       notifyListeners();
     } on SocketException catch (_) {
       _isOffline = true;
       _isShowingCached = true;
-      _locationStatus = 'Offline';
+      _locationStatus = 'অফলাইন';
       _isLoading = false;
       notifyListeners();
     } catch (e) {
       _isOffline = e.toString().contains('SocketException') || e.toString().contains('Failed host lookup');
       _isShowingCached = _weatherInfo != null;
-      if (_isOffline) _locationStatus = 'Offline';
+      if (_isOffline) _locationStatus = 'অফলাইন';
       _errorMessage = 'আবহাওয়ার তথ্য লোড করা যায়নি';
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  /// অ্যাপে ফিরে এলে বা ১০ মিনিট পর স্ক্রিন ক্লিয়ার বা '০০০' না করে ব্যাকগ্রাউন্ডে ফ্রেশ ওয়েদার লোড
+  /// অ্যাপে ফিরে এলে বা পেইজ পরিবর্তনে ১ ঘণ্টা ওয়েদার ও ১০ মিনিট লোকেশন ক্যাশ নীতিমালা অনুযায়ী চেক
   Future<void> refreshWeatherInBackground({bool forceIfElapsed = false}) async {
     try {
+      if (!forceIfElapsed && _weatherInfo != null) {
+        final weatherFresh = await WeatherService.isWeatherCacheFresh();
+        final locationFresh = await WeatherService.isLocationCacheFresh();
+        if (weatherFresh && locationFresh) {
+          return;
+        }
+      }
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
         _isLocationDisabled = true;
-        _locationStatus = 'Permission Required';
+        _weatherInfo = null;
+        _accuracyMeters = null;
+        _selectedDistrict = 'লোকেশন চালু নেই';
+        _locationStatus = 'অনুমতি প্রয়োজন';
         notifyListeners();
         return;
       }
       final permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
         _isLocationDisabled = true;
-        _locationStatus = 'Permission Required';
+        _weatherInfo = null;
+        _accuracyMeters = null;
+        _selectedDistrict = 'লোকেশন চালু নেই';
+        _locationStatus = 'অনুমতি প্রয়োজন';
         notifyListeners();
         return;
       }
 
+      final wasLocationDisabled = _isLocationDisabled;
       _isLocationDisabled = false;
       _startPositionStream();
+
+      // আগে লোকেশন বন্ধ ছিল এবং এখন পুনরায় চালু হয়েছে -> অটো-রিকভারি
+      if (wasLocationDisabled || _weatherInfo == null) {
+        _isLoading = true;
+        _selectedDistrict = 'লোকেশন লোড হচ্ছে...';
+        _locationStatus = 'অপেক্ষা করছে';
+        notifyListeners();
+        await determinePositionAndFetchWeather(forceRefresh: true);
+        return;
+      }
 
       Position? position;
       try {
@@ -382,12 +514,12 @@ class WeatherProvider extends ChangeNotifier {
       _isLocationDisabled = false;
       _isOffline = false;
       _isShowingCached = false;
-      _locationStatus = 'Updated';
+      _locationStatus = 'আপডেট হয়েছে';
       notifyListeners();
     } on SocketException catch (_) {
       _isOffline = true;
       _isShowingCached = _weatherInfo != null;
-      _locationStatus = 'Offline';
+      _locationStatus = 'অফলাইন';
       notifyListeners();
     } catch (_) {}
   }
@@ -416,71 +548,26 @@ class WeatherProvider extends ChangeNotifier {
     }
   }
 
-  /// ম্যানুয়াল রিফ্রেশ মেথড (কাস্টম লোগো ডায়ালগ ও ১ ঘণ্টার থ্রটলিং প্রটেকশন সহ)
+  /// ম্যানুয়াল রিফ্রেশ মেথড (পপআপ ছাড়াই আইকন স্পিন করে সাইলেন্টলি ডেটা আপডেট)
   Future<void> manualRefresh(BuildContext context) async {
-    final now = DateTime.now();
-    DateTime? lastCall = _lastApiCallTime ?? WeatherService.lastApiCallTime ?? _weatherInfo?.fetchedAt;
-
-    if (lastCall != null) {
-      final diffMinutes = now.difference(lastCall).inMinutes;
-
-      // কন্ডিশন ১: যদি শেষ আপডেটের সময় ১০ মিনিটের কম হয়
-      if (diffMinutes < 10) {
-        if (context.mounted) {
-          final String minutesBn = diffMinutes <= 0
-              ? '১'
-              : BanglaNumberConverter.toBangla(diffMinutes);
-          showAppLogoDialog(
-            context,
-            title: 'আবহাওয়ার তথ্য আপডেট',
-            message: 'আবহাওয়ার তথ্য ইতিমধ্যেই আপডেট করা আছে। $minutesBn মিনিট আগে সর্বশেষ আপডেট হয়েছে।',
-            primaryColor: const Color(0xFF2E7D32),
-            buttonText: 'বুঝেছি',
-          );
-        }
-        return;
-      }
-    }
-
-    // কন্ডিশন ২: ১ ঘণ্টা পার হলে নতুনভাবে লাইভ GPS ও Weather API কল করে ডেটা আপডেট করা
-    if (_weatherInfo == null) {
-      _isLoading = true;
-      notifyListeners();
-    }
+    _isLoading = true;
+    notifyListeners();
 
     try {
       final isServiceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (isServiceEnabled) {
-        await determinePositionAndFetchWeather();
-      } else {
+      if (!isServiceEnabled) {
         _isLocationDisabled = true;
+        _weatherInfo = null;
+        _accuracyMeters = null;
+        _selectedDistrict = 'লোকেশন চালু নেই';
         _isLoading = false;
         notifyListeners();
         return;
       }
-
-      if (context.mounted && !_isLocationDisabled) {
-        showAppLogoDialog(
-          context,
-          title: 'সফল হয়েছে!',
-          message: 'আবহাওয়ার তথ্য সফলভাবে আপডেট হয়েছে।',
-          primaryColor: const Color(0xFF2E7D32),
-          buttonText: 'ঠিক আছে',
-        );
-      }
-    } catch (e) {
+      await determinePositionAndFetchWeather(forceRefresh: true);
+    } catch (_) {
       _isLoading = false;
       notifyListeners();
-
-      if (context.mounted) {
-        showAppLogoDialog(
-          context,
-          title: 'ব্যর্থ হয়েছে',
-          message: 'ইন্টারনেট সংযোগ নেই বা আবহাওয়ার তথ্য আপডেট করা যায়নি। অনুগ্রহ করে সংযোগ পরীক্ষা করুন।',
-          primaryColor: const Color(0xFFD32F2F),
-          buttonText: 'ঠিক আছে',
-        );
-      }
     }
   }
 

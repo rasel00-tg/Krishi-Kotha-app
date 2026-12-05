@@ -4,13 +4,17 @@ import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../core/utils/bangla_number_converter.dart';
 import '../../data/services/auth_service.dart';
 import '../../global_popup/global_popup.dart';
 import '../../providers/auth_provider.dart';
@@ -25,8 +29,11 @@ class AgriOfficeMapScreen extends StatefulWidget {
 }
 
 class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
-  late final WebViewController _webController;
+  WebViewController? _webController;
+  final MapController _flutterMapController = MapController();
   bool _isWebViewReady = false;
+  LatLng _webMapCenter = const LatLng(23.685, 90.3563);
+  double _webMapZoom = 7.0;
 
   List<BdGeoItem> _divisions = [];
   List<BdGeoItem> _districts = [];
@@ -53,7 +60,9 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
   @override
   void initState() {
     super.initState();
-    _initWebView();
+    if (!kIsWeb) {
+      _initWebView();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _initGeoAndProfile();
     });
@@ -75,7 +84,7 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
             _isWebViewReady = true;
             _syncMapToWebView(force: true);
             if (_userLat != null && _userLng != null) {
-              _webController.runJavaScript(
+              _webController?.runJavaScript(
                 'window.setUserLocation(${_userLat!}, ${_userLng!});',
               );
             }
@@ -227,16 +236,29 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
     });
   }
 
+  void _flyToMap(double lat, double lng, double zoom) {
+    if (!mounted) return;
+    if (kIsWeb) {
+      _webMapCenter = LatLng(lat, lng);
+      _webMapZoom = zoom;
+      try {
+        _flutterMapController.move(_webMapCenter, _webMapZoom);
+      } catch (_) {}
+      return;
+    }
+    if (_isWebViewReady) {
+      _webController?.runJavaScript(
+        'window.flyToArea($lat, $lng, ${zoom.round()});',
+      );
+    }
+  }
+
   Future<void> _autoZoomToArea(String query, int zoom) async {
     try {
       final key = query.trim().toLowerCase();
       if (_geoFocusCache.containsKey(key)) {
         final coords = _geoFocusCache[key]!;
-        if (_isWebViewReady && mounted) {
-          _webController.runJavaScript(
-            'window.flyToArea(${coords[0]}, ${coords[1]}, $zoom);',
-          );
-        }
+        _flyToMap(coords[0], coords[1], zoom.toDouble());
         return;
       }
       final uri = Uri.parse(
@@ -252,11 +274,7 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
           final lng = double.tryParse(list[0]['lon']?.toString() ?? '');
           if (lat != null && lng != null) {
             _geoFocusCache[key] = [lat, lng];
-            if (_isWebViewReady && mounted) {
-              _webController.runJavaScript(
-                'window.flyToArea($lat, $lng, $zoom);',
-              );
-            }
+            _flyToMap(lat, lng, zoom.toDouble());
           }
         }
       }
@@ -377,8 +395,10 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
         _userLat = pos.latitude;
         _userLng = pos.longitude;
       });
-      if (_isWebViewReady) {
-        await _webController.runJavaScript(
+      if (kIsWeb) {
+        _flyToMap(pos.latitude, pos.longitude, 12.0);
+      } else if (_isWebViewReady) {
+        await _webController?.runJavaScript(
           'window.setUserLocation(${pos.latitude}, ${pos.longitude});',
         );
       }
@@ -395,6 +415,18 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
   }
 
   void _syncMapToWebView({bool force = false}) {
+    if (kIsWeb) {
+      if (_latestFilteredOffices.isNotEmpty && _lastSyncedJson.isEmpty) {
+        final first = _latestFilteredOffices.first;
+        final lat = (first['latitude'] as num?)?.toDouble();
+        final lng = (first['longitude'] as num?)?.toDouble();
+        if (lat != null && lng != null) {
+          _lastSyncedJson = 'web_synced_${_latestFilteredOffices.length}';
+          _flyToMap(lat, lng, 11.0);
+        }
+      }
+      return;
+    }
     if (!_isWebViewReady) return;
     final payload = _latestFilteredOffices.map((o) {
       return {
@@ -410,7 +442,7 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
     final encoded = jsonEncode(payload);
     if (!force && encoded == _lastSyncedJson) return;
     _lastSyncedJson = encoded;
-    _webController.runJavaScript('window.updateOffices($encoded);');
+    _webController?.runJavaScript('window.updateOffices($encoded);');
   }
 
   double _haversineKm(double lat1, double lng1, double lat2, double lng2) {
@@ -677,7 +709,7 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
     final officerPhotoUrl = _getOfficerPhotoUrl(o);
 
     final distanceText = (_userLat != null && _userLng != null)
-        ? '${_haversineKm(_userLat!, _userLng!, lat, lng).toStringAsFixed(1)} km দূরে'
+        ? '${toBanglaDigits(_haversineKm(_userLat!, _userLng!, lat, lng).toStringAsFixed(1))} কিমি দূরে'
         : 'লোকেশন চালু করলে দূরত্ব দেখাবে';
 
     showModalBottomSheet(
@@ -851,7 +883,7 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
                         _callPhone(phone);
                       },
                       icon: const Icon(Icons.phone_rounded, size: 18),
-                      label: const Text('Call Now'),
+                      label: const Text('কল করুন'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF1B5E20),
                         side: const BorderSide(color: Color(0xFF2E7D32)),
@@ -870,7 +902,7 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
                         _openDirections(lat, lng);
                       },
                       icon: const Icon(Icons.directions_rounded, size: 18),
-                      label: const Text('Get Directions'),
+                      label: const Text('দিকনির্দেশনা'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF00897B),
                         foregroundColor: Colors.white,
@@ -1134,12 +1166,99 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
 
                       return Column(
                         children: [
-                          // Leaflet.js WebView Map
+                          // Interactive Map (FlutterMap on Web, Leaflet.js WebView on Mobile)
                           SizedBox(
                             height: MediaQuery.of(context).size.height * 0.40,
                             child: Stack(
                               children: [
-                                WebViewWidget(controller: _webController),
+                                if (kIsWeb)
+                                  FlutterMap(
+                                    mapController: _flutterMapController,
+                                    options: MapOptions(
+                                      initialCenter: _webMapCenter,
+                                      initialZoom: _webMapZoom,
+                                      minZoom: 5.0,
+                                      maxZoom: 18.0,
+                                    ),
+                                    children: [
+                                      TileLayer(
+                                        urlTemplate:
+                                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                        userAgentPackageName:
+                                            'com.krishikotha.app',
+                                      ),
+                                      MarkerLayer(
+                                        markers: [
+                                          if (_userLat != null &&
+                                              _userLng != null)
+                                            Marker(
+                                              point: LatLng(
+                                                  _userLat!, _userLng!),
+                                              width: 22,
+                                              height: 22,
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFF0288D1),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: Colors.white,
+                                                    width: 3,
+                                                  ),
+                                                  boxShadow: const [
+                                                    BoxShadow(
+                                                      color: Colors.black26,
+                                                      blurRadius: 6,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ...filtered.map((o) {
+                                            final lat =
+                                                (o['latitude'] as num).toDouble();
+                                            final lng =
+                                                (o['longitude'] as num)
+                                                    .toDouble();
+                                            return Marker(
+                                              point: LatLng(lat, lng),
+                                              width: 38,
+                                              height: 38,
+                                              child: GestureDetector(
+                                                onTap: () =>
+                                                    _showOfficeDetailsSheet(o),
+                                                child: Container(
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFF1B5E20),
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
+                                                      color: Colors.white,
+                                                      width: 2.5,
+                                                    ),
+                                                    boxShadow: const [
+                                                      BoxShadow(
+                                                        color: Colors.black26,
+                                                        blurRadius: 6,
+                                                        offset: Offset(0, 2),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons.account_balance_rounded,
+                                                    color: Colors.white,
+                                                    size: 18,
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          }),
+                                        ],
+                                      ),
+                                    ],
+                                  )
+                                else if (_webController != null)
+                                  WebViewWidget(controller: _webController!),
                                 // Floating Zoom In / Zoom Out / GPS Controls
                                 Positioned(
                                   right: 12,
@@ -1148,14 +1267,36 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
                                     children: [
                                       _mapFab(
                                         icon: Icons.add_rounded,
-                                        onTap: () => _webController
-                                            .runJavaScript('window.zoomInMap();'),
+                                        onTap: () {
+                                          if (kIsWeb) {
+                                            final cam =
+                                                _flutterMapController.camera;
+                                            _flutterMapController.move(
+                                              cam.center,
+                                              (cam.zoom + 1).clamp(5.0, 18.0),
+                                            );
+                                          } else {
+                                            _webController?.runJavaScript(
+                                                'window.zoomInMap();');
+                                          }
+                                        },
                                       ),
                                       const SizedBox(height: 8),
                                       _mapFab(
                                         icon: Icons.remove_rounded,
-                                        onTap: () => _webController
-                                            .runJavaScript('window.zoomOutMap();'),
+                                        onTap: () {
+                                          if (kIsWeb) {
+                                            final cam =
+                                                _flutterMapController.camera;
+                                            _flutterMapController.move(
+                                              cam.center,
+                                              (cam.zoom - 1).clamp(5.0, 18.0),
+                                            );
+                                          } else {
+                                            _webController?.runJavaScript(
+                                                'window.zoomOutMap();');
+                                          }
+                                        },
                                       ),
                                       const SizedBox(height: 8),
                                       _mapFab(
@@ -1320,7 +1461,11 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: () {
-            _webController.runJavaScript('window.flyToOffice($lat, $lng);');
+            if (kIsWeb) {
+              _flyToMap(lat, lng, 15.0);
+            } else {
+              _webController?.runJavaScript('window.flyToOffice($lat, $lng);');
+            }
             _showOfficeDetailsSheet(o);
           },
           child: Padding(
@@ -1395,7 +1540,7 @@ class _AgriOfficeMapScreenState extends State<AgriOfficeMapScreen> {
                     ),
                     if (_userLat != null && _userLng != null)
                       _badge(
-                        '${_haversineKm(_userLat!, _userLng!, lat, lng).toStringAsFixed(1)} km',
+                        '${toBanglaDigits(_haversineKm(_userLat!, _userLng!, lat, lng).toStringAsFixed(1))} কিমি',
                         const Color(0xFFE1F5FE),
                         const Color(0xFF0288D1),
                       ),

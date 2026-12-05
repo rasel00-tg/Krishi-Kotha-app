@@ -1,9 +1,10 @@
 import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/utils/bangla_number_converter.dart';
 import '../../core/widgets/empty_state_widget.dart';
 import '../../global_popup/global_popup.dart';
 import '../../providers/auth_provider.dart';
@@ -281,14 +283,15 @@ class _AgriReminderScreenState extends State<AgriReminderScreen> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             final formattedDateStr =
-                DateFormat('dd/MM/yyyy').format(selectedDate);
+                toBanglaDigits(DateFormat('dd/MM/yyyy').format(selectedDate));
             final hourStr = selectedTime.hourOfPeriod == 0
                 ? '12'
                 : selectedTime.hourOfPeriod.toString().padLeft(2, '0');
             final minuteStr = selectedTime.minute.toString().padLeft(2, '0');
             final periodStr =
-                selectedTime.period == DayPeriod.am ? 'AM' : 'PM';
-            final formattedTimeStr = '$hourStr:$minuteStr $periodStr';
+                selectedTime.period == DayPeriod.am ? 'পূর্বাহ্ণ' : 'অপরাহ্ণ';
+            final formattedTimeStr =
+                '${toBanglaDigits(hourStr)}:${toBanglaDigits(minuteStr)} $periodStr';
 
             return Container(
               padding: EdgeInsets.only(
@@ -1406,9 +1409,9 @@ class _AgriReminderScreenState extends State<AgriReminderScreen> {
 
         return StatefulBuilder(
           builder: (context, setPopupState) {
-            final hStr = hour.toString().padLeft(2, '0');
-            final mStr = minute.toString().padLeft(2, '0');
-            final pStr = period == DayPeriod.am ? 'AM' : 'PM';
+            final hStr = toBanglaDigits(hour.toString().padLeft(2, '0'));
+            final mStr = toBanglaDigits(minute.toString().padLeft(2, '0'));
+            final pStr = period == DayPeriod.am ? 'পূর্বাহ্ণ' : 'অপরাহ্ণ';
 
             return Dialog(
               backgroundColor: Colors.transparent,
@@ -1647,7 +1650,7 @@ class _AgriReminderScreenState extends State<AgriReminderScreen> {
                                             ),
                                           ),
                                           child: Text(
-                                            'AM',
+                                            'পূর্বাহ্ণ',
                                             style: TextStyle(
                                               fontSize: 12.5,
                                               fontWeight: FontWeight.w800,
@@ -1678,7 +1681,7 @@ class _AgriReminderScreenState extends State<AgriReminderScreen> {
                                             ),
                                           ),
                                           child: Text(
-                                            'PM',
+                                            'অপরাহ্ণ',
                                             style: TextStyle(
                                               fontSize: 12.5,
                                               fontWeight: FontWeight.w800,
@@ -1964,7 +1967,7 @@ class _AgriReminderScreenState extends State<AgriReminderScreen> {
 
   Future<void> _checkRuntimePermissionsOnEntry() async {
     try {
-      if (Platform.isAndroid) {
+      if (!kIsWeb && Platform.isAndroid) {
         final flutterLocalNotificationsPlugin =
             FlutterLocalNotificationsPlugin();
         final androidImpl = flutterLocalNotificationsPlugin
@@ -1974,7 +1977,7 @@ class _AgriReminderScreenState extends State<AgriReminderScreen> {
           final notifsEnabled =
               await androidImpl.areNotificationsEnabled() ?? false;
           final exactAlarmEnabled =
-              await androidImpl.canScheduleExactAlarms() ?? true;
+              await androidImpl.canScheduleExactNotifications() ?? true;
 
           if (!notifsEnabled || !exactAlarmEnabled) {
             if (mounted) {
@@ -2873,6 +2876,7 @@ class _AgriReminderScreenState extends State<AgriReminderScreen> {
             if (schedDt != null && schedDt.isBefore(now)) {
               isExpired = true;
               // Background update in Firestore + cancel local notification
+              final currentUser = FirebaseAuth.instance.currentUser;
               if (currentUser != null) {
                 FirebaseFirestore.instance
                     .collection('users')

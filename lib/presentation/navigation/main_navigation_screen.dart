@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
@@ -257,6 +257,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             final isSelected = _currentIndex == index;
 
             return Expanded(
+              flex: isSelected ? 2 : 1,
               child: GestureDetector(
                 onTap: () => _onTabSelected(index),
                 behavior: HitTestBehavior.opaque,
@@ -268,7 +269,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     duration: const Duration(milliseconds: 350),
                     curve: Curves.easeOutCubic,
                     padding: isSelected
-                        ? const EdgeInsets.symmetric(horizontal: 14, vertical: 9)
+                        ? const EdgeInsets.symmetric(horizontal: 10, vertical: 9)
                         : const EdgeInsets.all(9),
                     decoration: BoxDecoration(
                       gradient: isSelected
@@ -297,33 +298,38 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                               ),
                             ],
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isSelected ? item.selectedIcon : item.unselectedIcon,
-                          size: 20,
-                          color: isSelected ? Colors.white : const Color(0xFF64748B),
-                        ),
-                        AnimatedCrossFade(
-                          firstChild: Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Text(
-                              item.label,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isSelected ? item.selectedIcon : item.unselectedIcon,
+                            size: 20,
+                            color: isSelected ? Colors.white : const Color(0xFF64748B),
+                          ),
+                          AnimatedCrossFade(
+                            firstChild: Padding(
+                              padding: const EdgeInsets.only(left: 5),
+                              child: Text(
+                                item.label,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
+                            secondChild: const SizedBox.shrink(),
+                            crossFadeState: isSelected
+                                ? CrossFadeState.showFirst
+                                : CrossFadeState.showSecond,
+                            duration: const Duration(milliseconds: 250),
                           ),
-                          secondChild: const SizedBox.shrink(),
-                          crossFadeState: isSelected
-                              ? CrossFadeState.showFirst
-                              : CrossFadeState.showSecond,
-                          duration: const Duration(milliseconds: 250),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -331,6 +337,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             );
           }),
         ),
+      ),
       ),
     );
   }

@@ -398,7 +398,10 @@ class CropDetailScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
+              ],
+            ),
+          ),
+        ),
 
               // 2. Top Floating Action Buttons (Back on Left, Close (X) on Right)
               Positioned(
@@ -724,6 +727,7 @@ class CropDetailScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

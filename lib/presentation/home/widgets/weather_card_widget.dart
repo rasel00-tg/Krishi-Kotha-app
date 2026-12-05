@@ -5,9 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_strings.dart';
 import '../../../core/utils/bangla_number_converter.dart';
-import '../../../core/widgets/shimmer_loader.dart';
+import '../../../core/utils/district_data.dart';
 import '../../../data/services/firebase_service.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/weather_provider.dart';
@@ -102,6 +101,104 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
     }
   }
 
+  void _showDistrictPickerSheet(BuildContext context, WeatherProvider weatherProvider) {
+    final allDistricts = BangladeshLocationData.divisionDistricts.values
+        .expand((list) => list)
+        .toList()
+      ..sort();
+    String searchQuery = '';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final filtered = searchQuery.trim().isEmpty
+                ? allDistricts
+                : allDistricts.where((d) => d.contains(searchQuery.trim())).toList();
+
+            return Container(
+              height: MediaQuery.of(ctx).size.height * 0.7,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+              child: Column(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'জেলা নির্বাচন করুন',
+                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    onChanged: (v) => setModalState(() => searchQuery = v),
+                    decoration: InputDecoration(
+                      hintText: 'জেলার নাম লিখুন...',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: filtered.length,
+                      itemBuilder: (_, idx) {
+                        final dist = filtered[idx];
+                        final isCurrent = dist == weatherProvider.currentDistrict;
+                        return ListTile(
+                          dense: true,
+                          leading: Icon(
+                            Icons.location_on_rounded,
+                            color: isCurrent ? AppColors.primary : Colors.grey,
+                          ),
+                          title: Text(
+                            dist,
+                            style: TextStyle(
+                              fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
+                              color: isCurrent ? AppColors.primaryDark : AppColors.textPrimary,
+                            ),
+                          ),
+                          trailing: isCurrent
+                              ? const Icon(Icons.check_circle_rounded, color: AppColors.primary)
+                              : null,
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            weatherProvider.changeDistrict(dist, forceRefresh: true);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final weatherProvider = Provider.of<WeatherProvider>(context);
@@ -127,358 +224,329 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
       });
     }
 
-    if (weatherProvider.isLoading && weatherProvider.weatherInfo == null) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: 195,
-              child: Row(
+    final bool isLocationOff = weatherProvider.isLocationDisabled;
+    final bool isWeatherPending = !isLocationOff && weatherProvider.weatherInfo == null;
+    final weather = isLocationOff
+        ? WeatherInfoModel(
+            district: 'লোকেশন চালু নেই',
+            currentTemp: 0.0,
+            feelsLike: 0.0,
+            humidity: 0,
+            rainProbability: 0,
+            windSpeedKmH: 0.0,
+            conditionBn: 'লোকেশন চালু নেই',
+            farmingAdvice: 'সঠিক আবহাওয়া ও কৃষি পরামর্শ পেতে লোকেশন চালু করুন।',
+            fiveDayForecast: List.generate(
+              5,
+              (i) => DailyForecast(
+                dayNameBn: i == 0 ? 'আজ' : 'দিন ${BanglaNumberConverter.toBangla((i + 1).toString())}',
+                dateBn: '',
+                conditionBn: 'লোকেশন চালু নেই',
+                tempMax: 0.0,
+                tempMin: 0.0,
+                rainProbability: 0,
+                iconCode: 'sunny',
+              ),
+            ),
+            fetchedAt: DateTime.now(),
+          )
+        : (weatherProvider.weatherInfo ??
+            WeatherInfoModel(
+              district: 'লোকেশন লোড হচ্ছে...',
+              currentTemp: 0.0,
+              feelsLike: 0.0,
+              humidity: 0,
+              rainProbability: 0,
+              windSpeedKmH: 0.0,
+              conditionBn: 'ওয়েদার লোড হচ্ছে...',
+              farmingAdvice: 'আবহাওয়া ও কৃষি পরামর্শ লোড হচ্ছে...',
+              fiveDayForecast: List.generate(
+                5,
+                (i) => DailyForecast(
+                  dayNameBn: i == 0 ? 'আজ' : 'দিন ${BanglaNumberConverter.toBangla((i + 1).toString())}',
+                  dateBn: '',
+                  conditionBn: 'ওয়েদার লোড হচ্ছে...',
+                  tempMax: 0.0,
+                  tempMin: 0.0,
+                  rainProbability: 0,
+                  iconCode: 'sunny',
+                ),
+              ),
+              fetchedAt: DateTime.now(),
+            ));
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // ১. অ্যানিমেশন + দুপাশে ওয়েদার ডেটা (100% Responsive LayoutBuilder)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final double animSize = (constraints.maxWidth * 0.34).clamp(108.0, 165.0);
+              return Stack(
+                alignment: Alignment.center,
                 children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        ShimmerCardLoader(height: 24, width: 85, borderRadius: 12),
-                        SizedBox(height: 8),
-                        ShimmerCardLoader(height: 40, width: 75, borderRadius: 8),
-                        SizedBox(height: 8),
-                        ShimmerCardLoader(height: 16, width: 95, borderRadius: 6),
-                      ],
+                  if (weather.rainProbability > 0 ||
+                      weather.conditionBn.contains('বৃষ্টি') ||
+                      weather.conditionBn.contains('ঝড়') ||
+                      weather.conditionBn.toLowerCase().contains('rain'))
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: _buildRainFallingOverlay(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 140),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: const [
-                        ShimmerCardLoader(height: 24, width: 75, borderRadius: 12),
-                        SizedBox(height: 8),
-                        ShimmerCardLoader(height: 24, width: 75, borderRadius: 12),
-                        SizedBox(height: 8),
-                        ShimmerCardLoader(height: 24, width: 85, borderRadius: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // বাম পাশে: লোকেশন, রিফ্রেশ, তাপমাত্রা ও অবস্থা
+                        Expanded(
+                          flex: 4,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InkWell(
+                                onTap: () => _showDistrictPickerSheet(context, weatherProvider),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Padding(
+                                        padding: EdgeInsets.only(top: 2),
+                                        child: Icon(Icons.location_on_rounded, color: AppColors.primary, size: 15),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          isLocationOff
+                                              ? 'লোকেশন চালু নেই'
+                                              : (isWeatherPending ? 'লোকেশন লোড হচ্ছে...' : weather.district),
+                                          softWrap: true,
+                                          style: const TextStyle(
+                                            color: Color(0xFF1B5E20),
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.25,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (isLocationOff) ...[
+                                const SizedBox(height: 4),
+                                InkWell(
+                                  onTap: () => weatherProvider.determinePositionAndFetchWeather(),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0F766E),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.location_searching_rounded, size: 12, color: Colors.white),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'লোকেশন চালু করুন',
+                                          style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 6),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            isLocationOff
+                                                ? '০০'
+                                                : (isWeatherPending
+                                                    ? '--'
+                                                    : BanglaNumberConverter.toBangla(weather.currentTemp.toStringAsFixed(0))),
+                                            style: const TextStyle(
+                                              fontSize: 36,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFF1E293B),
+                                              height: 1.0,
+                                              letterSpacing: -1,
+                                            ),
+                                          ),
+                                          const Text(
+                                            '°সে',
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: weatherProvider.isLoading
+                                          ? null
+                                          : () => weatherProvider.manualRefresh(context),
+                                      borderRadius: BorderRadius.circular(20),
+                                      child: Container(
+                                        width: 32,
+                                        height: 32,
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: [Color(0xFF2E7D32), Color(0xFF43A047)],
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                          ),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: Colors.white.withOpacity(0.45), width: 1.2),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: const Color(0xFF2E7D32).withOpacity(0.32),
+                                              blurRadius: 8,
+                                              spreadRadius: 1,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Center(
+                                          child: weatherProvider.isLoading
+                                              ? const SizedBox(
+                                                  width: 15,
+                                                  height: 15,
+                                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                                )
+                                              : const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildAnimatedWeatherIcon(weather.conditionBn, size: 15),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      weather.conditionBn,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF475569),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                weatherProvider.lastUpdatedFormatted,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                  height: 1.3,
+                                ),
+                              ),
+                              Text(
+                                isLocationOff
+                                    ? 'অ্যাকুরেসি: ০০ মিটার'
+                                    : (weatherProvider.accuracyMeters != null
+                                        ? 'অ্যাকুরেসি: ${toBanglaDigits(weatherProvider.accuracyMeters!.round())} মিটার'
+                                        : 'অ্যাকুরেসি: --'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF64748B),
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // সেন্টার: Lottie অ্যানিমেশন
+                        SizedBox(
+                          width: animSize,
+                          height: animSize,
+                          child: Lottie.asset(
+                            'assets/animation/home animation.json',
+                            fit: BoxFit.contain,
+                            repeat: true,
+                            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+                          ),
+                        ),
+
+                        // ডান পাশে: আর্দ্রতা, বৃষ্টির সম্ভাবনা ও বাতাস
+                        Expanded(
+                          flex: 3,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildOverlayMetricPill(
+                                  icon: Icons.opacity_rounded,
+                                  iconColor: const Color(0xFF0288D1),
+                                  label: 'আর্দ্রতা',
+                                  value: isLocationOff ? '০০%' : (isWeatherPending ? '--%' : '${BanglaNumberConverter.toBangla(weather.humidity)}%'),
+                                ),
+                                const SizedBox(height: 6),
+                                _buildOverlayMetricPill(
+                                  icon: Icons.water_drop_outlined,
+                                  iconColor: const Color(0xFF00897B),
+                                  label: 'বৃষ্টি',
+                                  value: isLocationOff ? '০০%' : (isWeatherPending ? '--%' : '${BanglaNumberConverter.toBangla(weather.rainProbability)}%'),
+                                ),
+                                const SizedBox(height: 6),
+                                _buildOverlayMetricPill(
+                                  icon: Icons.air_rounded,
+                                  iconColor: const Color(0xFF5C6BC0),
+                                  label: 'বাতাস',
+                                  value: isLocationOff ? '০০ কিমি/ঘ' : (isWeatherPending ? '-- কিমি/ঘ' : '${BanglaNumberConverter.toBangla(weather.windSpeedKmH.toStringAsFixed(0))} কিমি/ঘ'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            const ShimmerCardLoader(height: 64, borderRadius: 16),
-          ],
-        ),
-      );
-    }
-
-    final weather = weatherProvider.weatherInfo ??
-        (weatherProvider.isLocationDisabled
-            ? WeatherInfoModel(
-                district: 'লোকেশন বন্ধ',
-                currentTemp: 0.0,
-                feelsLike: 0.0,
-                humidity: 0,
-                rainProbability: 0,
-                windSpeedKmH: 0.0,
-                conditionBn: 'লোকেশন বন্ধ',
-                farmingAdvice: 'সঠিক আবহাওয়া ও কৃষি পরামর্শ পেতে ফোনের লোকেশন চালু করুন।',
-                fiveDayForecast: List.generate(
-                  5,
-                  (i) => DailyForecast(
-                    dayNameBn: i == 0 ? 'আজ' : 'দিন ${BanglaNumberConverter.toBangla((i + 1).toString())}',
-                    dateBn: '',
-                    conditionBn: 'লোকেশন বন্ধ',
-                    tempMax: 0.0,
-                    tempMin: 0.0,
-                    rainProbability: 0,
-                    iconCode: 'sunny',
-                  ),
-                ),
-                fetchedAt: DateTime.now(),
-              )
-            : null);
-
-    if (weather == null) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // ১. অ্যানিমেশন + দুপাশে ওয়েদার ডেটা (Stack Layout)
-          SizedBox(
-            height: 195,
-            width: double.infinity,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                // সেন্টারে Lottie অ্যানিমেশন (পরিষ্কার সেন্টার্ড, কোনো ওভারল্যাপিং ছাড়াই)
-                SizedBox(
-                  width: 175,
-                  height: 175,
-                  child: Lottie.asset(
-                    'assets/animation/home animation.json',
-                    fit: BoxFit.contain,
-                    repeat: true,
-                    errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-                  ),
-                ),
-
-                // ৩. কন্ডিশনাল রেইন ওভারলে অ্যানিমেশন লেয়ার (Conditional Rain Falling Effect)
-                if (weather.rainProbability > 0 ||
-                    weather.conditionBn.contains('বৃষ্টি') ||
-                    weather.conditionBn.contains('ঝড়') ||
-                    weather.conditionBn.toLowerCase().contains('rain'))
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: _buildRainFallingOverlay(),
-                    ),
-                  ),
-
-                // বাম পাশে: বর্তমান তাপমাত্রা (Degree), লোকেশন ও অবস্থা
-                Positioned(
-                  left: 0,
-                  top: 25,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // লোকেশন চিপ ও রিফ্রেশ বাটন
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // ইউজার প্রোফাইল জেলা লোকেশন চিপ (ড্রপডাউন আইকনহীন, প্রোফাইল অটো-বাইন্ডিং)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F8E9),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: const Color(0xFFC8E6C9), width: 1),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.location_on_rounded, color: AppColors.primary, size: 14),
-                                const SizedBox(width: 4),
-                                Text(
-                                  weatherProvider.isLocationDisabled ? 'লোকেশন বন্ধ' : weather.district,
-                                  style: const TextStyle(
-                                    color: Color(0xFF1B5E20),
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                if (weatherProvider.isLoading) ...[
-                                  const SizedBox(width: 4),
-                                  const SizedBox(
-                                    width: 10,
-                                    height: 10,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 1.5,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-
-                          // ১. ম্যানুয়াল রিফ্রেশ বাটন (কালারফুল, বড় সাইজ ও প্রিমিয়াম শ্যাডো সহ)
-                          Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: weatherProvider.isLoading
-                                  ? null
-                                  : () => weatherProvider.manualRefresh(context),
-                              borderRadius: BorderRadius.circular(20),
-                              child: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFF2E7D32),
-                                      Color(0xFF43A047),
-                                    ],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withOpacity(0.45),
-                                    width: 1.2,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF2E7D32).withOpacity(0.32),
-                                      blurRadius: 8,
-                                      spreadRadius: 1,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: Center(
-                                  child: weatherProvider.isLoading
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.refresh_rounded,
-                                          color: Colors.white,
-                                          size: 22,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (weatherProvider.isLocationDisabled) ...[
-                        const SizedBox(height: 4),
-                        InkWell(
-                          onTap: () => weatherProvider.determinePositionAndFetchWeather(),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F766E),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.location_searching_rounded, size: 12, color: Colors.white),
-                                SizedBox(width: 4),
-                                Text(
-                                  'লোকেশন চালু করুন',
-                                  style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 6),
-
-                      // বর্তমান তাপমাত্রা (Degree)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            weatherProvider.isLocationDisabled
-                                ? '০০০'
-                                : BanglaNumberConverter.toBangla(weather.currentTemp.toStringAsFixed(0)),
-                            style: const TextStyle(
-                              fontSize: 38,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF1E293B),
-                              height: 1.0,
-                              letterSpacing: -1,
-                            ),
-                          ),
-                          const Text(
-                            '°C',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-
-                      // আবহাওয়ার অবস্থা (অ্যানিমেটেড আইকন সহ)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildAnimatedWeatherIcon(weather.conditionBn, size: 16),
-                          const SizedBox(width: 4),
-                          Text(
-                            weather.conditionBn,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF475569),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        weatherProvider.lastUpdatedFormatted,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF64748B),
-                          height: 1.3,
-                        ),
-                      ),
-                      Text(
-                        weatherProvider.accuracyMeters != null
-                            ? 'অ্যাকুরেসি: ${weatherProvider.accuracyMeters!.round()}m'
-                            : 'অ্যাকুরেসি: --',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF64748B),
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // ডান পাশে: আর্দ্রতা, বৃষ্টির সম্ভাবনা ও অন্যান্য মেট্রিক্স
-                Positioned(
-                  right: 0,
-                  top: 25,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // আর্দ্রতা
-                      _buildOverlayMetricPill(
-                        icon: Icons.opacity_rounded,
-                        iconColor: const Color(0xFF0288D1),
-                        label: 'আর্দ্রতা',
-                        value: weatherProvider.isLocationDisabled ? '০০০%' : '${BanglaNumberConverter.toBangla(weather.humidity)}%',
-                      ),
-                      const SizedBox(height: 6),
-
-                      // বৃষ্টির সম্ভাবনা
-                      _buildOverlayMetricPill(
-                        icon: Icons.water_drop_outlined,
-                        iconColor: const Color(0xFF00897B),
-                        label: 'বৃষ্টি',
-                        value: weatherProvider.isLocationDisabled ? '০০০%' : '${BanglaNumberConverter.toBangla(weather.rainProbability)}%',
-                      ),
-                      const SizedBox(height: 6),
-
-                      // বাতাস
-                      _buildOverlayMetricPill(
-                        icon: Icons.air_rounded,
-                        iconColor: const Color(0xFF5C6BC0),
-                        label: 'বাতাস',
-                        value: weatherProvider.isLocationDisabled ? '০০০ কিমি/ঘ' : '${BanglaNumberConverter.toBangla(weather.windSpeedKmH.toStringAsFixed(0))} কিমি/ঘ',
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
 
           const SizedBox(height: 4),
@@ -674,11 +742,13 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
                         ),
                         const SizedBox(height: 5),
 
-                        // তাপমাত্রা রেঞ্জ (ইংরেজি সংখ্যা 0-9)
+                        // তাপমাত্রা রেঞ্জ (বাংলা সংখ্যা ০-৯)
                         Text(
-                          weatherProvider.isLocationDisabled
-                              ? '000°~000°C'
-                              : '${f.tempMin.toInt()}°~${f.tempMax.toInt()}°C',
+                          isLocationOff
+                              ? '০০°~০০°সে'
+                              : (isWeatherPending
+                                  ? '--°~--°সে'
+                                  : '${toBanglaDigits(f.tempMin.toInt())}°~${toBanglaDigits(f.tempMax.toInt())}°সে'),
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800,
@@ -690,7 +760,7 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
 
                         // কন্ডিশন
                         Text(
-                          weatherProvider.isLocationDisabled ? 'লোকেশন বন্ধ' : f.conditionBn,
+                          isLocationOff ? 'লোকেশন চালু নেই' : (isWeatherPending ? 'ওয়েদার লোড হচ্ছে...' : f.conditionBn),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -702,9 +772,11 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
 
                         // বাতাসের গতি
                         Text(
-                          weatherProvider.isLocationDisabled
-                              ? 'বাতাস: 0 কিমি/ঘ'
-                              : 'বাতাস: ${weather.windSpeedKmH.toInt()} কিমি/ঘ',
+                          isLocationOff
+                              ? 'বাতাস: ০০ কিমি/ঘ'
+                              : (isWeatherPending
+                                  ? 'বাতাস: -- কিমি/ঘ'
+                                  : 'বাতাস: ${toBanglaDigits(weather.windSpeedKmH.toInt())} কিমি/ঘ'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -726,7 +798,7 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
                           ),
                           child: Center(
                             child: Text(
-                              weatherProvider.isLocationDisabled ? '000%' : pillText,
+                              isLocationOff ? '০০%' : (isWeatherPending ? 'ওয়েদার লোড হচ্ছে...' : pillText),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -969,7 +1041,7 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
                               ),
                             ),
                             const Text(
-                              '°C',
+                              '°সে',
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w700,
@@ -1026,42 +1098,42 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
                               iconBg: const Color(0xFFFEF3C7),
                               iconColor: const Color(0xFFD97706),
                               label: 'সূর্যোদয়',
-                              value: '6:08 AM',
+                              value: _formatAstroTimeBn(forecast.sunrise),
                             ),
                             _buildDialogMetricItem(
                               icon: Icons.nightlight_round,
                               iconBg: const Color(0xFFEDE9FE),
                               iconColor: const Color(0xFF7C3AED),
                               label: 'সূর্যাস্ত',
-                              value: '5:15 PM',
+                              value: _formatAstroTimeBn(forecast.sunset),
                             ),
                             _buildDialogMetricItem(
                               icon: Icons.thermostat_rounded,
                               iconBg: const Color(0xFFFEE2E2),
                               iconColor: const Color(0xFFDC2626),
                               label: 'তাপমাত্রা',
-                              value: '${forecast.tempMin.toInt()}°~${forecast.tempMax.toInt()}°C',
+                              value: '${toBanglaDigits(forecast.tempMin.toInt())}°~${toBanglaDigits(forecast.tempMax.toInt())}°সে',
                             ),
                             _buildDialogMetricItem(
                               icon: Icons.air_rounded,
                               iconBg: const Color(0xFFE0E7FF),
                               iconColor: const Color(0xFF4F46E5),
                               label: 'বাতাস',
-                              value: '${weather.windSpeedKmH.toInt()} km/h',
+                              value: '${toBanglaDigits(weather.windSpeedKmH.toInt())} কিমি/ঘ',
                             ),
                             _buildDialogMetricItem(
                               icon: Icons.opacity_rounded,
                               iconBg: const Color(0xFFE0F2FE),
                               iconColor: const Color(0xFF0284C7),
                               label: 'আর্দ্রতা',
-                              value: '${weather.humidity}%',
+                              value: '${toBanglaDigits(weather.humidity)}%',
                             ),
                             _buildDialogMetricItem(
                               icon: Icons.water_drop_rounded,
                               iconBg: const Color(0xFFCCFBF1),
                               iconColor: const Color(0xFF0F766E),
                               label: 'বৃষ্টির সম্ভাবনা',
-                              value: '${forecast.rainProbability}%',
+                              value: '${toBanglaDigits(forecast.rainProbability)}%',
                             ),
                           ],
                         ),
@@ -1094,6 +1166,19 @@ class _WeatherCardWidgetState extends State<WeatherCardWidget> {
         ),
       ),
     );
+  }
+
+  String _formatAstroTimeBn(String raw) {
+    final clean = raw.trim();
+    if (clean.isEmpty) return '--';
+    final upper = clean.toUpperCase();
+    String formatted = clean
+        .replaceAll(RegExp(r'\s*AM\b', caseSensitive: false), ' ভোর')
+        .replaceAll(RegExp(r'\s*PM\b', caseSensitive: false), ' বিকাল');
+    if (!upper.contains('AM') && !upper.contains('PM')) {
+      formatted = clean;
+    }
+    return toBanglaDigits(formatted);
   }
 
   Widget _buildDialogMetricItem({

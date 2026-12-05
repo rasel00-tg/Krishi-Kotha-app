@@ -1,12 +1,86 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 class AppTheme {
+  static const String primaryFontFamily = 'TiroBangla';
+  static const List<String> fallbackFonts = [
+    'HindSiliguri',
+    'Noto Sans Bengali',
+    'Roboto',
+    'sans-serif',
+  ];
+
   static ThemeData get lightTheme {
+    const baseTextTheme = TextTheme(
+      displayLarge: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 28,
+        fontWeight: FontWeight.bold,
+        color: AppColors.textPrimary,
+        height: 1.3,
+      ),
+      headlineLarge: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 24,
+        fontWeight: FontWeight.bold,
+        color: AppColors.textPrimary,
+        height: 1.3,
+      ),
+      headlineMedium: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: AppColors.textPrimary,
+        height: 1.3,
+      ),
+      titleLarge: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: AppColors.textPrimary,
+        height: 1.3,
+      ),
+      titleMedium: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textPrimary,
+        height: 1.3,
+      ),
+      bodyLarge: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 16,
+        fontWeight: FontWeight.normal,
+        color: AppColors.textPrimary,
+        height: 1.4,
+      ),
+      bodyMedium: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 14,
+        fontWeight: FontWeight.normal,
+        color: AppColors.textSecondary,
+        height: 1.4,
+      ),
+      labelLarge: TextStyle(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textOnPrimary,
+      ),
+    );
+
     return ThemeData(
       useMaterial3: true,
-      fontFamily: GoogleFonts.tiroBangla().fontFamily,
+      fontFamily: primaryFontFamily,
+      fontFamilyFallback: fallbackFonts,
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.primary,
         primary: AppColors.primary,
@@ -18,58 +92,11 @@ class AppTheme {
         error: AppColors.alertCritical,
       ),
       scaffoldBackgroundColor: AppColors.background,
-      
-      // Accessible Typography with Bengali support (Tiro Bangla)
-      textTheme: GoogleFonts.tiroBanglaTextTheme(
-        const TextTheme(
-          displayLarge: TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-            color: AppColors.textPrimary,
-            height: 1.3,
-          ),
-          headlineLarge: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-            color: AppColors.textPrimary,
-            height: 1.3,
-          ),
-          headlineMedium: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-            height: 1.3,
-          ),
-          titleLarge: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-            height: 1.3,
-          ),
-          titleMedium: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-            height: 1.3,
-          ),
-          bodyLarge: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.normal,
-            color: AppColors.textPrimary,
-            height: 1.4,
-          ),
-          bodyMedium: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.normal,
-            color: AppColors.textSecondary,
-            height: 1.4,
-          ),
-          labelLarge: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textOnPrimary,
-          ),
-        ),
+
+      // Accessible Typography with bundled Bengali support (TiroBangla + HindSiliguri fallback)
+      textTheme: baseTextTheme.apply(
+        fontFamily: primaryFontFamily,
+        fontFamilyFallback: fallbackFonts,
       ),
 
       // AppBar Theme
@@ -79,6 +106,8 @@ class AppTheme {
         elevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
+          fontFamily: primaryFontFamily,
+          fontFamilyFallback: fallbackFonts,
           fontSize: 20,
           fontWeight: FontWeight.bold,
           color: Colors.white,
@@ -88,7 +117,7 @@ class AppTheme {
       ),
 
       // Card Theme
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: AppColors.surface,
         elevation: 1.5,
         shadowColor: AppColors.cardShadow,
@@ -110,6 +139,8 @@ class AppTheme {
             borderRadius: BorderRadius.circular(14),
           ),
           textStyle: const TextStyle(
+            fontFamily: primaryFontFamily,
+            fontFamilyFallback: fallbackFonts,
             fontSize: 17,
             fontWeight: FontWeight.bold,
           ),
@@ -126,6 +157,8 @@ class AppTheme {
             borderRadius: BorderRadius.circular(14),
           ),
           textStyle: const TextStyle(
+            fontFamily: primaryFontFamily,
+            fontFamilyFallback: fallbackFonts,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
@@ -155,10 +188,14 @@ class AppTheme {
           borderSide: const BorderSide(color: AppColors.alertCritical, width: 1.5),
         ),
         labelStyle: const TextStyle(
+          fontFamily: primaryFontFamily,
+          fontFamilyFallback: fallbackFonts,
           color: AppColors.textSecondary,
           fontSize: 15,
         ),
         hintStyle: const TextStyle(
+          fontFamily: primaryFontFamily,
+          fontFamilyFallback: fallbackFonts,
           color: AppColors.textMuted,
           fontSize: 15,
         ),
@@ -172,12 +209,16 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return const TextStyle(
+              fontFamily: primaryFontFamily,
+              fontFamilyFallback: fallbackFonts,
               fontSize: 13,
               fontWeight: FontWeight.bold,
               color: AppColors.primaryDark,
             );
           }
           return const TextStyle(
+            fontFamily: primaryFontFamily,
+            fontFamilyFallback: fallbackFonts,
             fontSize: 12,
             fontWeight: FontWeight.normal,
             color: AppColors.textMuted,

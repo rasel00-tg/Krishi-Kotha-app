@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:lottie/lottie.dart';
 
 import '../../providers/auth_provider.dart';
 import '../auth/phone_login_screen.dart';
@@ -29,34 +30,28 @@ class _SplashScreenState extends State<SplashScreen> {
     _initializeAppAndNavigate();
   }
 
-  /// ব্যাকগ্রাউন্ড ইনিশিয়ালাইজেশন এবং মিনিমাম ২ সেকেন্ড টাইমার পরিচালনা
+  /// ব্যাকগ্রাউন্ড ইনিশিয়ালাইজেশন এবং মিনিমাম ১ সেকেন্ড টাইমার পরিচালনা
   Future<void> _initializeAppAndNavigate() async {
-    // ১. ব্যাকগ্রাউন্ড ডিপেন্ডেন্সি চেক ও মিনিমাম ২ সেকেন্ড টাইমার একসাথে চালানো
     await Future.wait([
-      Future.delayed(const Duration(seconds: 2)),
+      Future.delayed(const Duration(seconds: 1)),
       _checkBackgroundDependencies(),
     ]);
 
     if (!mounted) return;
 
-    // ২. AuthProvider এর ক্যাশড ইউজার লোডিং শেষ হওয়া নিশ্চিত করা
-    try {
-      final auth = Provider.of<AuthProvider>(context, listen: false);
-      while (auth.isLoading && mounted) {
-        await Future.delayed(const Duration(milliseconds: 100));
-      }
-    } catch (e) {
-      debugPrint('SplashScreen AuthProvider sync notice: $e');
-    }
-
-    if (!mounted) return;
-
-    // ৩. ফেড-আউট অ্যানিমেশনের মাধ্যমে নেভিগেশন
+    // ২. সরাসরি হোমপেজে নেভিগেশন
     _navigateToNextScreen();
   }
 
   /// ব্যাকগ্রাউন্ড ডিপেন্ডেন্সি ভেরিফিকেশন (Firebase, SharedPreferences, dotenv)
   Future<void> _checkBackgroundDependencies() async {
+    // ওয়েদার কার্ডের মাঝের Lottie অ্যানিমেশন মেমোরিতে প্রিলোড (০ সেকেন্ডে রেন্ডারের জন্য)
+    try {
+      await AssetLottie('assets/animation/home animation.json').load();
+    } catch (e) {
+      debugPrint('SplashScreen Lottie preload: $e');
+    }
+
     // SharedPreferences ওয়ার্ম-আপ
     try {
       await SharedPreferences.getInstance();
@@ -87,11 +82,7 @@ class _SplashScreenState extends State<SplashScreen> {
   void _navigateToNextScreen() {
     if (!mounted) return;
 
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final Widget destination = widget.nextScreen ??
-        (auth.isAuthenticated
-            ? const MainNavigationScreen()
-            : const PhoneLoginScreen());
+    final Widget destination = widget.nextScreen ?? const MainNavigationScreen();
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
@@ -124,24 +115,15 @@ class _SplashScreenState extends State<SplashScreen> {
       backgroundColor: Colors.white,
       body: SizedBox.expand(
         child: Image.asset(
-          'assets/images/opening image.png',
+          'assets/images/opening image/opening image.png',
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,
           errorBuilder: (context, error, stackTrace) {
-            // সাবফোল্ডার পাথ ফলব্যাক
-            return Image.asset(
-              'assets/images/opening image/opening image.png',
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-              errorBuilder: (context, err2, st2) {
-                return const Center(
-                  child: CircularProgressIndicator(
-                    color: Color(0xFF2E7D32),
-                  ),
-                );
-              },
+            return const Center(
+              child: CircularProgressIndicator(
+                color: Color(0xFF2E7D32),
+              ),
             );
           },
         ),

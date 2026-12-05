@@ -722,7 +722,7 @@ class QuickActionGrid extends StatelessWidget {
                   crossAxisCount: crossAxisCount,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
-                  childAspectRatio: 0.96,
+                  childAspectRatio: constraints.maxWidth < 360 ? 0.88 : 0.96,
                 ),
                 itemBuilder: (context, index) {
                   final item = items[index];
@@ -781,19 +781,21 @@ class QuickActionGrid extends StatelessWidget {
                   child: Icon(item.icon, color: item.color, size: 24),
                 ),
               ),
-              const SizedBox(height: 7),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3.0),
-                child: Text(
-                  item.title,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.8,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                    height: 1.22,
+              const SizedBox(height: 6),
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3.0),
+                  child: Text(
+                    item.title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                      height: 1.22,
+                    ),
                   ),
                 ),
               ),

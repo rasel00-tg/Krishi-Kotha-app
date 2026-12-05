@@ -35,6 +35,7 @@ class AppColors {
   static const Color textPrimary = Color(0xFF1E281F);
   static const Color textSecondary = Color(0xFF4A5B4C);
   static const Color textMuted = Color(0xFF758577);
+  static const Color textHint = textMuted;
   static const Color textOnPrimary = Color(0xFFFFFFFF);
 
   // Borders & Dividers

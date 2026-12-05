@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/config/api_config.dart';
 import '../../core/utils/bangla_number_converter.dart';
 import '../models/weather_info_model.dart';
 
@@ -11,7 +12,62 @@ class WeatherService {
   /// সর্বশেষ সফল API কলের টাইমস্ট্যাম্প (থ্রটলিং চেকিংয়ের জন্য)
   static DateTime? lastApiCallTime;
   static int _lastNominatimCallMs = 0;
-  static const String _nominatimCacheKey = 'krishi_kotha_nominatim_cache';
+  static const String _nominatimCacheKey = 'krishi_kotha_nominatim_cache_v3';
+  static const String weatherLastUpdatedAtKey = 'weather_last_updated_at';
+  static const String locationLastUpdatedAtKey = 'location_last_updated_at';
+  static const Duration weatherCacheDuration = Duration(minutes: 60);
+  static const Duration locationCacheDuration = Duration(minutes: 10);
+
+  static Future<DateTime?> getWeatherLastUpdatedAt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ms = prefs.getInt(weatherLastUpdatedAtKey);
+      if (ms != null && ms > 0) {
+        return DateTime.fromMillisecondsSinceEpoch(ms);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<DateTime?> getLocationLastUpdatedAt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ms = prefs.getInt(locationLastUpdatedAtKey);
+      if (ms != null && ms > 0) {
+        return DateTime.fromMillisecondsSinceEpoch(ms);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> isWeatherCacheFresh() async {
+    final ts = await getWeatherLastUpdatedAt();
+    if (ts == null) return false;
+    return DateTime.now().difference(ts) < weatherCacheDuration;
+  }
+
+  static Future<bool> isLocationCacheFresh() async {
+    final ts = await getLocationLastUpdatedAt();
+    if (ts == null) return false;
+    return DateTime.now().difference(ts) < locationCacheDuration;
+  }
+
+  static Future<void> markWeatherUpdated([DateTime? at]) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ts = at ?? DateTime.now();
+      await prefs.setInt(weatherLastUpdatedAtKey, ts.millisecondsSinceEpoch);
+      lastApiCallTime = ts;
+    } catch (_) {}
+  }
+
+  static Future<void> markLocationUpdated([DateTime? at]) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ts = at ?? DateTime.now();
+      await prefs.setInt(locationLastUpdatedAtKey, ts.millisecondsSinceEpoch);
+    } catch (_) {}
+  }
 
   /// Secure Backend Proxy URL (WEATHER_API_KEY কখনোই ক্লায়েন্ট অ্যাপে রাখা হয় না)
   static String get _weatherProxyBaseUrl {
@@ -226,54 +282,55 @@ class WeatherService {
     return months[(month - 1).clamp(0, 11)];
   }
 
-  /// রিয়েল GPS Lat/Lon থেকে আসল গ্রাম ও থানা নির্ধারণ করার মেথড (Nominatim + BigDataCloud)
-  static Future<String> reverseGeocodeVillageThana(double lat, double lon) async {
+  /// রিয়েল GPS Lat/Lon থেকে ডায়নামিকভাবে থানা/উপজেলা ও জেলা নির্ধারণ করার মেথড (১০ মিনিট স্মার্ট ক্যাশ সহ)
+  static Future<String> reverseGeocodeVillageThana(
+    double lat,
+    double lon, {
+    bool forceRefresh = false,
+  }) async {
     const bannedWords = [
       'বিভাগ',
-      'চট্টগ্রাম বিভাগ',
-      'ঢাকা বিভাগ',
-      'রাজশাহী বিভাগ',
-      'খুলনা বিভাগ',
-      'বরিশাল বিভাগ',
-      'সিলেট বিভাগ',
-      'রংপুর বিভাগ',
-      'ময়মনসিংহ বিভাগ',
-      'Chittagong',
-      'Chattogram',
-      'Dhaka',
-      'চট্টগ্রাম শহর',
+      'Division',
     ];
 
     String cleanName(String? n) {
       if (n == null) return '';
       return n
+          .replaceAll(RegExp(r'\b(District|Upazila|Thana|Division)\b', caseSensitive: false), '')
           .replaceAll('উপজেলা', '')
           .replaceAll('জেলা', '')
           .replaceAll('বিভাগ', '')
           .replaceAll('গ্রাম', '')
           .replaceAll('শহর', '')
+          .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
     }
 
     bool isBanned(String n) {
       if (n.isEmpty) return true;
-      return bannedWords.any((w) => n.contains(w) || w.contains(n));
+      return bannedWords.any((w) => n.toLowerCase().contains(w.toLowerCase()));
     }
 
-    // ০. Nominatim স্মার্ট ক্যাশ চেক (>= 1 km বা 0.01° পরিবর্তন না হলে কল নয়)
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final rawNom = prefs.getString(_nominatimCacheKey);
-      if (rawNom != null && rawNom.isNotEmpty) {
-        final nomMap = jsonDecode(rawNom) as Map<String, dynamic>;
-        final cLat = (nomMap['lat'] as num?)?.toDouble();
-        final cLon = (nomMap['lon'] as num?)?.toDouble();
-        final cPlace = nomMap['placeName']?.toString() ?? '';
-        if (cPlace.isNotEmpty && !hasSignificantLocationChange(lat, lon, cLat, cLon)) {
-          return cPlace;
+    // ০. ১০ মিনিটের স্মার্ট লোকেশন ক্যাশ চেক (location_last_updated_at)
+    if (!forceRefresh) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final rawNom = prefs.getString(_nominatimCacheKey);
+        if (rawNom != null && rawNom.isNotEmpty) {
+          final nomMap = jsonDecode(rawNom) as Map<String, dynamic>;
+          final cLat = (nomMap['lat'] as num?)?.toDouble();
+          final cLon = (nomMap['lon'] as num?)?.toDouble();
+          final cPlace = nomMap['placeName']?.toString() ?? '';
+          final locationFresh = await isLocationCacheFresh();
+          if (cPlace.isNotEmpty &&
+              cPlace != 'লোকেশন লোড হচ্ছে...' &&
+              cPlace.contains(',') &&
+              (locationFresh || !hasSignificantLocationChange(lat, lon, cLat, cLon))) {
+            return cPlace;
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     // ১. Nominatim OpenStreetMap (format=jsonv2, 1 Request/second সীমা)
     try {
@@ -284,55 +341,84 @@ class WeatherService {
       }
       _lastNominatimCallMs = DateTime.now().millisecondsSinceEpoch;
 
-      final url = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lon&format=jsonv2&addressdetails=1&zoom=18&accept-language=bn',
-      );
-      final res = await http.get(url, headers: {
-        'User-Agent': 'KrishiKothaApp/1.0',
-      }).timeout(const Duration(seconds: 5));
+      final url = ApiConfig.nominatimReverseUri(lat, lon);
+      final res = await http
+          .get(url, headers: ApiConfig.nominatimHeaders)
+          .timeout(const Duration(seconds: 5));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         final a = data['address'] as Map<String, dynamic>? ?? {};
 
-        String part1 = (a['village'] ??
-                a['hamlet'] ??
-                a['suburb'] ??
-                a['union'] ??
-                a['town'] ??
+        String district = cleanName((a['state_district'] ??
+                a['district'] ??
                 a['city'] ??
-                a['neighbourhood'] ??
-                a['locality'] ??
                 '')
-            .toString();
+            .toString());
+        if (isBanned(district)) district = '';
 
-        String part2 = (a['county'] ??
-                a['city_district'] ??
-                a['municipality'] ??
-                a['subdistrict'] ??
-                a['upazila'] ??
-                a['thana'] ??
-                '')
-            .toString();
+        final areaCandidates = [
+          a['upazila'],
+          a['subdistrict'],
+          a['county'],
+          a['municipality'],
+          a['city_district'],
+          a['town'],
+          a['suburb'],
+          a['village'],
+          a['hamlet'],
+          a['neighbourhood'],
+          a['thana'],
+          a['locality'],
+        ];
 
-        String dist = (a['state_district'] ?? a['state'] ?? a['country'] ?? '').toString();
+        String thanaOrArea = '';
+        for (final raw in areaCandidates) {
+          final cleaned = cleanName(raw?.toString());
+          if (cleaned.isNotEmpty && !isBanned(cleaned) && cleaned != district) {
+            thanaOrArea = cleaned;
+            break;
+          }
+        }
 
-        part1 = cleanName(part1);
-        part2 = cleanName(part2);
-        dist = cleanName(dist);
+        // address অবজেক্টে আলাদা থানা/উপজেলা না পাওয়া গেলে display_name থেকে জেলার ঠিক আগের অংশ নেওয়া
+        if (thanaOrArea.isEmpty) {
+          final displayName = (data['display_name'] ?? '').toString();
+          if (displayName.isNotEmpty) {
+            final parts = displayName
+                .split(',')
+                .map((p) => cleanName(p))
+                .where((p) =>
+                    p.isNotEmpty &&
+                    !isBanned(p) &&
+                    p != 'বাংলাদেশ' &&
+                    p.toLowerCase() != 'bangladesh' &&
+                    !RegExp(r'^\d+$').hasMatch(p))
+                .toList();
+            if (district.isNotEmpty) {
+              final distIdx = parts.indexWhere(
+                  (p) => p == district || p.contains(district) || district.contains(p));
+              if (distIdx > 0) {
+                thanaOrArea = parts[distIdx - 1];
+              }
+            }
+            if (thanaOrArea.isEmpty && parts.length >= 2) {
+              for (final p in parts) {
+                if (p != district) {
+                  thanaOrArea = p;
+                  break;
+                }
+              }
+            }
+          }
+        }
 
         String resolved = '';
-        if (part1.isNotEmpty && part2.isNotEmpty && part1 != part2 && !isBanned(part1) && !isBanned(part2)) {
-          resolved = '$part1, $part2';
-        } else if (part2.isNotEmpty && dist.isNotEmpty && part2 != dist && !isBanned(part2) && !isBanned(dist)) {
-          resolved = '$part2, $dist';
-        } else if (part1.isNotEmpty && dist.isNotEmpty && part1 != dist && !isBanned(part1) && !isBanned(dist)) {
-          resolved = '$part1, $dist';
-        } else if (part1.isNotEmpty && !isBanned(part1)) {
-          resolved = part1;
-        } else if (part2.isNotEmpty && !isBanned(part2)) {
-          resolved = part2;
-        } else if (dist.isNotEmpty && !isBanned(dist)) {
-          resolved = dist;
+        if (thanaOrArea.isNotEmpty && district.isNotEmpty && thanaOrArea != district) {
+          resolved = '$thanaOrArea, $district';
+        } else if (thanaOrArea.isNotEmpty) {
+          resolved = thanaOrArea;
+        } else if (district.isNotEmpty) {
+          resolved = district;
         }
 
         if (resolved.isNotEmpty) {
@@ -347,6 +433,7 @@ class WeatherService {
                 'timestamp': DateTime.now().millisecondsSinceEpoch,
               }),
             );
+            await markLocationUpdated();
           } catch (_) {}
           return resolved;
         }
@@ -373,34 +460,50 @@ class WeatherService {
           if (desc.contains('জেলা') || name.contains('জেলা')) district = cleanName(name);
         }
 
+        String resolvedFallback = '';
         if (thana.isNotEmpty && district.isNotEmpty && thana != district && !isBanned(thana) && !isBanned(district)) {
-          return '$thana, $district';
+          resolvedFallback = '$thana, $district';
+        } else if (p1.isNotEmpty && thana.isNotEmpty && p1 != thana && !isBanned(p1) && !isBanned(thana)) {
+          resolvedFallback = '$p1, $thana';
+        } else if (p1.isNotEmpty && district.isNotEmpty && p1 != district && !isBanned(p1) && !isBanned(district)) {
+          resolvedFallback = '$p1, $district';
+        } else if (p1.isNotEmpty && p2.isNotEmpty && p1 != p2 && !isBanned(p1) && !isBanned(p2)) {
+          resolvedFallback = '$p1, $p2';
+        } else if (thana.isNotEmpty && !isBanned(thana)) {
+          resolvedFallback = thana;
+        } else if (p1.isNotEmpty && !isBanned(p1)) {
+          resolvedFallback = p1;
+        } else if (district.isNotEmpty && !isBanned(district)) {
+          resolvedFallback = district;
         }
-        if (p1.isNotEmpty && thana.isNotEmpty && p1 != thana && !isBanned(p1) && !isBanned(thana)) {
-          return '$p1, $thana';
+        if (resolvedFallback.isNotEmpty) {
+          await markLocationUpdated();
+          return resolvedFallback;
         }
-        if (p1.isNotEmpty && district.isNotEmpty && p1 != district && !isBanned(p1) && !isBanned(district)) {
-          return '$p1, $district';
-        }
-        if (p1.isNotEmpty && p2.isNotEmpty && p1 != p2 && !isBanned(p1) && !isBanned(p2)) {
-          return '$p1, $p2';
-        }
-        if (thana.isNotEmpty && !isBanned(thana)) return thana;
-        if (p1.isNotEmpty && !isBanned(p1)) return p1;
-        if (district.isNotEmpty && !isBanned(district)) return district;
       }
     } catch (_) {}
 
-    return 'বর্তমান অবস্থান';
+    return 'লোকেশন লোড হচ্ছে...';
   }
 
-  static const String _lastValidGpsWeatherKey = 'krishi_kotha_last_valid_gps_weather';
+  static const String _lastValidGpsWeatherKey = 'krishi_kotha_last_valid_gps_weather_v3';
 
-  /// শেষবার পাওয়া ভ্যালিড লাইভ ওয়েদার সেভ করা
-  static Future<void> saveLastValidGpsWeather(WeatherInfoModel model) async {
+  /// শেষবার পাওয়া ভ্যালিড লাইভ ওয়েদার সেভ করা (১ ঘণ্টার ওয়েদার ক্যাশ টাইমস্ট্যাম্পসহ)
+  static Future<void> saveLastValidGpsWeather(
+    WeatherInfoModel model, {
+    bool updateWeatherTimestamp = true,
+  }) async {
+    if (model.district.trim().isEmpty ||
+        model.district == 'লোকেশন লোড হচ্ছে...' ||
+        model.district == 'বর্তমান অবস্থান') {
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastValidGpsWeatherKey, jsonEncode(model.toJson()));
+      if (updateWeatherTimestamp) {
+        await markWeatherUpdated(model.fetchedAt ?? DateTime.now());
+      }
     } catch (_) {}
   }
 
@@ -411,7 +514,13 @@ class WeatherService {
       final str = prefs.getString(_lastValidGpsWeatherKey);
       if (str != null && str.isNotEmpty) {
         final map = jsonDecode(str) as Map<String, dynamic>;
-        return WeatherInfoModel.fromJson(map);
+        final model = WeatherInfoModel.fromJson(map);
+        if (model.district.trim().isEmpty ||
+            model.district == 'লোকেশন লোড হচ্ছে...' ||
+            model.district == 'বর্তমান অবস্থান') {
+          return null;
+        }
+        return model;
       }
     } catch (_) {}
     return null;
@@ -449,7 +558,7 @@ class WeatherService {
     return 'sunny';
   }
 
-  /// কোঅর্ডিনেট ভিত্তিক আলট্রা-ফাস্ট প্যারালাল লাইভ আবহাওয়া ও ৫-দিনের পূর্বাভাস ফেচ করার মেথড (Secure WeatherAPI Proxy)
+  /// কোঅর্ডিনেট ভিত্তিক আলট্রা-ফাস্ট প্যারালাল লাইভ আবহাওয়া (১ ঘণ্টা ওয়েদার + ১০ মিনিট লোকেশন স্মার্ট ক্যাশ)
   static Future<WeatherInfoModel> getWeatherForCoordinates({
     required double lat,
     required double lon,
@@ -457,34 +566,80 @@ class WeatherService {
     String? locationName,
     bool forceRefresh = false,
   }) async {
-    // ১. Parallel Fetch: Nominatim Reverse Geocoding (গ্রাম ও থানা) এবং Secure Backend WeatherAPI Proxy একসাথে
+    // ০. কেন্দ্রীয় ১ ঘণ্টা (ওয়েদার) ও ১০ মিনিট (লোকেশন) ক্যাশ যাচাই
+    if (!forceRefresh) {
+      final weatherFresh = await isWeatherCacheFresh();
+      final cachedWeather = await getLastValidGpsWeather();
+      if (weatherFresh && cachedWeather != null) {
+        final locationFresh = await isLocationCacheFresh();
+        if (locationFresh) {
+          return cachedWeather;
+        }
+        // ১০ মিনিট পার হয়েছে কিন্তু ১ ঘণ্টা হয়নি: শুধু লোকেশন আপডেট, WeatherAPI কল নয়
+        final freshLoc = (locationName != null &&
+                locationName.trim().isNotEmpty &&
+                locationName != 'বর্তমান অবস্থান' &&
+                locationName != 'লোকেশন লোড হচ্ছে...' &&
+                locationName != 'ওয়েদার লোড হচ্ছে...')
+            ? locationName.trim()
+            : await reverseGeocodeVillageThana(lat, lon, forceRefresh: true);
+        if (freshLoc.isNotEmpty && freshLoc != 'লোকেশন লোড হচ্ছে...') {
+          final updatedModel = WeatherInfoModel(
+            district: freshLoc,
+            currentTemp: cachedWeather.currentTemp,
+            feelsLike: cachedWeather.feelsLike,
+            humidity: cachedWeather.humidity,
+            rainProbability: cachedWeather.rainProbability,
+            windSpeedKmH: cachedWeather.windSpeedKmH,
+            conditionBn: cachedWeather.conditionBn,
+            farmingAdvice: cachedWeather.farmingAdvice,
+            fiveDayForecast: cachedWeather.fiveDayForecast,
+            fetchedAt: cachedWeather.fetchedAt,
+            lat: lat,
+            lon: lon,
+            accuracyMeters: accuracyMeters ?? cachedWeather.accuracyMeters,
+            uv: cachedWeather.uv,
+            windDir: cachedWeather.windDir,
+            sunrise: cachedWeather.sunrise,
+            sunset: cachedWeather.sunset,
+          );
+          await saveLastValidGpsWeather(updatedModel, updateWeatherTimestamp: false);
+          return updatedModel;
+        }
+        return cachedWeather;
+      }
+    }
+
+    // ১. Parallel Fetch: Nominatim Reverse Geocoding (থানা/উপজেলা, জেলা) এবং WeatherAPI Proxy একসাথে
     final Future<String> geoFuture = (locationName != null &&
             locationName.trim().isNotEmpty &&
             locationName != 'বর্তমান অবস্থান' &&
+            locationName != 'লোকেশন লোড হচ্ছে...' &&
             locationName != 'ওয়েদার লোড হচ্ছে...')
         ? Future.value(locationName.trim())
-        : reverseGeocodeVillageThana(lat, lon);
+        : reverseGeocodeVillageThana(lat, lon, forceRefresh: forceRefresh);
 
-    final proxyUrl = Uri.parse('$_weatherProxyBaseUrl?lat=$lat&lon=$lon');
+    final weatherUrl = ApiConfig.weatherForecastUri(lat, lon);
     final Future<http.Response> proxyFuture =
-        http.get(proxyUrl).timeout(const Duration(seconds: 8));
+        http.get(weatherUrl).timeout(const Duration(seconds: 8));
 
     final results = await Future.wait([
-      geoFuture.catchError((_) => 'বর্তমান অবস্থান'),
+      geoFuture.catchError((_) => 'লোকেশন লোড হচ্ছে...'),
       proxyFuture.catchError((_) => http.Response('', 500)),
     ]);
 
     String locLabel = results[0] as String;
-    if (locLabel.isEmpty || locLabel == 'বর্তমান অবস্থান') {
+    if (locLabel.isEmpty || locLabel == 'বর্তমান অবস্থান' || locLabel == 'লোকেশন লোড হচ্ছে...') {
       // ভ্যালিডেশন গার্ড: আগের ভ্যালিড রিয়েল লোকেশন মুছে ফেলবে না
       final prevCached = await getLastValidGpsWeather();
       if (prevCached != null &&
           prevCached.district.isNotEmpty &&
           prevCached.district != 'বর্তমান অবস্থান' &&
+          prevCached.district != 'লোকেশন লোড হচ্ছে...' &&
           !hasSignificantLocationChange(lat, lon, prevCached.lat, prevCached.lon)) {
         locLabel = prevCached.district;
       } else {
-        locLabel = 'বর্তমান অবস্থান';
+        locLabel = 'লোকেশন লোড হচ্ছে...';
       }
     }
 
@@ -573,6 +728,21 @@ class WeatherService {
             }
           }
 
+          final alertsList =
+              (wData['alerts']?['alert'] as List<dynamic>?) ?? [];
+          String advice =
+              'লাইভ আবহাওয়া অনুযায়ী জমিতে নিয়মিত পরিচর্যা ও নিষ্কাশন ব্যবস্থা সচল রাখুন।';
+          if (alertsList.isNotEmpty) {
+            final firstAlert = alertsList.first as Map<String, dynamic>? ?? {};
+            final alertTitle =
+                (firstAlert['headline'] ?? firstAlert['event'] ?? '')
+                    .toString()
+                    .trim();
+            if (alertTitle.isNotEmpty) {
+              advice = 'সতর্কতা: $alertTitle — $advice';
+            }
+          }
+
           final weatherResult = WeatherInfoModel(
             district: locLabel,
             currentTemp: currentTemp,
@@ -581,7 +751,7 @@ class WeatherService {
             rainProbability: rainProbability,
             windSpeedKmH: windSpeed,
             conditionBn: conditionBn,
-            farmingAdvice: 'লাইভ আবহাওয়া অনুযায়ী জমিতে নিয়মিত পরিচর্যা ও নিষ্কাশন ব্যবস্থা সচল রাখুন।',
+            farmingAdvice: advice,
             fiveDayForecast: fiveDayForecast,
             fetchedAt: DateTime.now(),
             lat: lat,
@@ -667,13 +837,13 @@ class WeatherService {
       }
     } catch (_) {}
 
-    // ৩. অফলাইন ক্যাশ চেক
+    // ৩. অফলাইন ক্যাশ চেক (কোনো অনুমানভিত্তিক/ভুয়া ডেটা নয়)
     final cached = await getLastValidGpsWeather();
     if (cached != null) {
       return cached;
     }
 
-    return _getFallbackWeather(locLabel);
+    throw Exception('আবহাওয়ার তথ্য পাওয়া যায়নি');
   }
 
   /// জেলাভিত্তিক রিয়েল-টাইম আবহাওয়া ও ৫-দিনের পূর্বাভাস ফেচ করার মেথড (স্মার্ট ক্যাশিং ও সিকিউর প্রক্সি সহ)
@@ -682,101 +852,15 @@ class WeatherService {
     bool forceRefresh = false,
   }) async {
     final cleanDistrict = district.trim().replaceAll(' জেলা', '');
-    final coords = _districtCoordsMap[cleanDistrict] ?? (lat: 23.8103, lon: 90.4125);
+    final coords = _districtCoordsMap[cleanDistrict];
+    if (coords == null) {
+      throw Exception('অবৈধ বা অজানা জেলা: $cleanDistrict');
+    }
     return getWeatherForCoordinates(
       lat: coords.lat,
       lon: coords.lon,
       locationName: cleanDistrict,
       forceRefresh: forceRefresh,
-    );
-  }
-
-  /// ফলব্যাক অফলাইন আবহাওয়ার তথ্য (৫ দিন সহ)
-  static WeatherInfoModel _getFallbackWeather(String district) {
-    double temp = 28.5;
-    int humidity = 72;
-    int rainChance = 35;
-    String condition = 'আংশিক মেঘলা';
-    String advice = 'মাটিতে আর্দ্রতা ভালো আছে। বিকালে সবজি ও ধানের জমিতে হালকা সেচ দেওয়া যেতে পারে।';
-
-    if (district == 'রংপুর' || district == 'দিনাজপুর' || district == 'বগুড়া') {
-      temp = 27.0;
-      humidity = 68;
-      rainChance = 20;
-      condition = 'রোদেলা ও শুষ্ক';
-      advice = 'আবহাওয়া শুষ্ক রয়েছে। বোরো ধান ও আলুর জমিতে সেচ ও সার প্রয়োগের উপযুক্ত সময়।';
-    } else if (district == 'সিলেট' || district == 'চট্টগ্রাম') {
-      temp = 29.0;
-      humidity = 84;
-      rainChance = 65;
-      condition = 'হালকা থেকে মাঝারি বৃষ্টি';
-      advice = 'বৃষ্টির সম্ভাবনা থাকায় আজ জমিতে রাসায়নিক সার ও স্প্রে করা স্থগিত রাখুন। নালা পরিষ্কার রাখুন।';
-    } else if (district == 'খুলনা' || district == 'যশোর' || district == 'বরিশাল') {
-      temp = 30.5;
-      humidity = 76;
-      rainChance = 40;
-      condition = 'উষ্ণ ও আর্দ্র';
-      advice = 'গাছের গোড়ায় পানি জমতে দেবেন না। পোকার আক্রমণ পর্যবেক্ষণ করে ব্যবস্থা নিন।';
-    }
-
-    final now = DateTime.now();
-    return WeatherInfoModel(
-      district: district,
-      currentTemp: temp,
-      feelsLike: temp + 2.0,
-      humidity: humidity,
-      rainProbability: rainChance,
-      windSpeedKmH: 14.5,
-      conditionBn: condition,
-      farmingAdvice: advice,
-      fiveDayForecast: [
-        DailyForecast(
-          dayNameBn: _getBanglaDayName(now),
-          dateBn: '${BanglaNumberConverter.toBangla(now.day)} ${_getBanglaMonth(now.month)}',
-          conditionBn: 'আংশিক মেঘলা',
-          tempMax: 31.0,
-          tempMin: 22.0,
-          rainProbability: 35,
-          iconCode: 'partly_cloudy',
-        ),
-        DailyForecast(
-          dayNameBn: _getBanglaDayName(now.add(const Duration(days: 1))),
-          dateBn: '${BanglaNumberConverter.toBangla(now.add(const Duration(days: 1)).day)} ${_getBanglaMonth(now.add(const Duration(days: 1)).month)}',
-          conditionBn: 'রোদেলা',
-          tempMax: 32.5,
-          tempMin: 23.0,
-          rainProbability: 15,
-          iconCode: 'sunny',
-        ),
-        DailyForecast(
-          dayNameBn: _getBanglaDayName(now.add(const Duration(days: 2)), 2),
-          dateBn: '${BanglaNumberConverter.toBangla(now.add(const Duration(days: 2)).day)} ${_getBanglaMonth(now.add(const Duration(days: 2)).month)}',
-          conditionBn: 'বজ্রসহ বৃষ্টি',
-          tempMax: 29.0,
-          tempMin: 21.0,
-          rainProbability: 75,
-          iconCode: 'thunderstorm',
-        ),
-        DailyForecast(
-          dayNameBn: _getBanglaDayName(now.add(const Duration(days: 3)), 3),
-          dateBn: '${BanglaNumberConverter.toBangla(now.add(const Duration(days: 3)).day)} ${_getBanglaMonth(now.add(const Duration(days: 3)).month)}',
-          conditionBn: 'রোদেলা',
-          tempMax: 30.0,
-          tempMin: 22.0,
-          rainProbability: 20,
-          iconCode: 'sunny',
-        ),
-        DailyForecast(
-          dayNameBn: _getBanglaDayName(now.add(const Duration(days: 4)), 4),
-          dateBn: '${BanglaNumberConverter.toBangla(now.add(const Duration(days: 4)).day)} ${_getBanglaMonth(now.add(const Duration(days: 4)).month)}',
-          conditionBn: 'আংশিক মেঘলা',
-          tempMax: 30.5,
-          tempMin: 22.5,
-          rainProbability: 25,
-          iconCode: 'partly_cloudy',
-        ),
-      ],
-      fetchedAt: now,
     );
   }
 }

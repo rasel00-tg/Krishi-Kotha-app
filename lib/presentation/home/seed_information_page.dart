@@ -398,7 +398,7 @@ class _SeedInformationPageState extends State<SeedInformationPage> {
                               child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2E7D32)),
                             ),
                           ),
-                          errorBuilder: (_, __, ___) => const Center(
+                          errorWidget: (_, __, ___) => const Center(
                             child: Icon(Icons.spa_rounded, color: Color(0xFF2E7D32), size: 36),
                           ),
                         )
@@ -577,7 +577,7 @@ class _SeedInformationPageState extends State<SeedInformationPage> {
                               child: CircularProgressIndicator(color: Color(0xFF2E7D32)),
                             ),
                           ),
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          errorWidget: (_, __, ___) => const SizedBox.shrink(),
                         ),
                       ),
                       const SizedBox(height: 16),

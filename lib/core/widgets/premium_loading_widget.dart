@@ -72,7 +72,7 @@ class PremiumLoadingWidget extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 30),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     // ৪. উজ্জ্বল কন্ট্রাস্ট ফ্রেমের ভেতর অ্যাপের লোগো আইকন
                     Container(

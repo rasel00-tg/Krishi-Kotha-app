@@ -19,7 +19,7 @@ class StorageService {
 
     try {
       final fileName = '${DateTime.now().millisecondsSinceEpoch}_${file.path.split('/').last}';
-      final ref = _storage.ref().child('$folder/$fileName');
+      final ref = _storage!.ref().child('$folder/$fileName');
       final uploadTask = await ref.putFile(file);
       final downloadUrl = await uploadTask.ref.getDownloadURL();
       return downloadUrl;

@@ -71,7 +71,7 @@ class AuthService {
         }
       }
 
-      await _auth.verifyPhoneNumber(
+      await _auth!.verifyPhoneNumber(
         phoneNumber: formattedPhone,
         timeout: const Duration(seconds: 60),
         verificationCompleted: (PhoneAuthCredential credential) async {
@@ -174,7 +174,7 @@ class AuthService {
     );
 
     if (FirebaseService.isFirebaseInitialized && _firestore != null && !isGuest) {
-      await _firestore.collection('users').doc(updated.uid).set(updated.toMap(), SetOptions(merge: true));
+      await _firestore!.collection('users').doc(updated.uid).set(updated.toMap(), SetOptions(merge: true));
     }
 
     await _cacheUser(updated);
@@ -568,7 +568,7 @@ class AuthService {
 
   Future<void> signOut() async {
     if (FirebaseService.isFirebaseInitialized && _auth != null) {
-      await _auth.signOut();
+      await _auth!.signOut();
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefUserKey);

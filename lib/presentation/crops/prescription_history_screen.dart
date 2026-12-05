@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/utils/bangla_number_converter.dart';
 import '../../data/models/disease_diagnosis_result.dart';
 import '../../data/services/disease_detection_service.dart';
 import '../../global_popup/global_popup.dart';
@@ -212,8 +213,8 @@ class _PrescriptionHistoryScreenState extends State<PrescriptionHistoryScreen> {
     final m = months[date.month];
     final hour12 = date.hour % 12 == 0 ? 12 : date.hour % 12;
     final minStr = date.minute.toString().padLeft(2, '0');
-    final amPm = date.hour >= 12 ? 'PM' : 'AM';
-    return '$wd, ${date.day} $m ${date.year} • ${hour12.toString().padLeft(2, '0')}:$minStr $amPm';
+    final amPm = date.hour >= 12 ? 'অপরাহ্ণ' : 'পূর্বাহ্ণ';
+    return '$wd, ${toBanglaDigits(date.day)} $m ${toBanglaDigits(date.year)} • ${toBanglaDigits(hour12.toString().padLeft(2, '0'))}:${toBanglaDigits(minStr)} $amPm';
   }
 
   @override

@@ -69,7 +69,14 @@ class BanglaDateFormatter {
     final day = BanglaNumberConverter.toBangla(dateTime.day);
     final month = _monthNames[dateTime.month.toString()] ?? '';
     final year = BanglaNumberConverter.toBangla(dateTime.year);
-    final timeStr = DateFormat('hh:mm a').format(dateTime);
-    return '$day $month $year, ${BanglaNumberConverter.toBangla(timeStr)}';
+    final timeStr = DateFormat('hh:mm').format(dateTime);
+    final period = dateTime.hour >= 12 ? 'অপরাহ্ণ' : 'পূর্বাহ্ণ';
+    return '$day $month $year, ${BanglaNumberConverter.toBangla(timeStr)} $period';
   }
+}
+
+class DateFormatter {
+  static String formatBangla(dynamic dateObj) => BanglaDateFormatter.formatFull(dateObj);
+  static String formatRelativeBangla(dynamic dateObj) => BanglaDateFormatter.formatRelative(dateObj);
+  static String formatBanglaDateTime(dynamic dateObj) => BanglaDateFormatter.formatFull(dateObj);
 }

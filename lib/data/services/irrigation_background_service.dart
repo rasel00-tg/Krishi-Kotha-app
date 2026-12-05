@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:workmanager/workmanager.dart';
+import '../../core/utils/bangla_number_converter.dart';
 import '../../firebase_options.dart';
 
 const String irrigationHourlyTaskName = "com.krishikotha.irrigation_hourly_update";
@@ -78,7 +79,7 @@ class IrrigationBackgroundService {
           irrigationHourlyTaskName,
           tag: irrigationPeriodicTaskTag,
           frequency: const Duration(hours: 1),
-          existingWorkPolicy: ExistingWorkPolicy.keep,
+          existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
           constraints: Constraints(
             networkType: NetworkType.connected,
           ),
@@ -230,7 +231,7 @@ class IrrigationBackgroundService {
     required int rainProb,
   }) async {
     final detailsText = cropDetails.isNotEmpty ? cropDetails : 'মাটির অবস্থা স্বাভাবিক';
-    final weatherDesc = 'তাপমাত্রা ${temp.toStringAsFixed(0)}°C এবং বৃষ্টিপাতের অবস্থা $rainProb%';
+    final weatherDesc = 'তাপমাত্রা ${toBanglaDigits(temp.toStringAsFixed(0))}°সে এবং বৃষ্টিপাতের অবস্থা ${toBanglaDigits(rainProb)}%';
 
     final prompt = '''
 তুমি বাংলাদেশের একজন শীর্ষস্থানীয় কৃষি বিশেষজ্ঞ। তোমাকে কৃষকের দেওয়া "জমির অবস্থা" গভীরভাবে বিশ্লেষণ করে সরাসরি সমস্যার সমাধান দিতে হবে। কোনো মুখস্থ বা জেনেরিক উত্তর দেওয়া যাবে না।
@@ -421,14 +422,14 @@ class IrrigationBackgroundService {
     if (temp >= 33) {
       return (
         status: '🚨 জরুরি সেচ প্রয়োজন',
-        advice: 'তীব্র তাপমাত্রা (${temp.toStringAsFixed(0)}°C) ও প্রখর রোদে $cropName ফসলের মাটিতে পানির তীব্র ঘাটতি হতে পারে। বিকালে পরিমিত সেচ প্রদান করুন।',
+        advice: 'তীব্র তাপমাত্রা (${toBanglaDigits(temp.toStringAsFixed(0))}°সে) ও প্রখর রোদে $cropName ফসলের মাটিতে পানির তীব্র ঘাটতি হতে পারে। বিকালে পরিমিত সেচ প্রদান করুন।',
         medicineInfo: medicine,
       );
     }
 
     return (
       status: '💧 হালকা সেচ দিন',
-      advice: '$cropName ফসলের ($cropAge) বৃদ্ধি বজায় রাখতে বর্তমান আবহাওয়ায় (তাপমাত্রা ${temp.toStringAsFixed(0)}°C) বিকালে জমিতে হালকা সেচ দেওয়া উপযুক্ত।',
+      advice: '$cropName ফসলের ($cropAge) বৃদ্ধি বজায় রাখতে বর্তমান আবহাওয়ায় (তাপমাত্রা ${toBanglaDigits(temp.toStringAsFixed(0))}°সে) বিকালে জমিতে হালকা সেচ দেওয়া উপযুক্ত।',
       medicineInfo: medicine,
     );
   }

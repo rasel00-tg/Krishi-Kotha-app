@@ -1032,22 +1032,19 @@ class _DiseaseDetectionScreenState extends State<DiseaseDetectionScreen>
                     ],
                   ),
                 ),
+
+                // ২. আলাদা নন-ওভারল্যাপিং ইনপুট ক্যাপসুল (কিবোর্ড উঠলে ঠিক উপরে, অন্যথায় বটম নেভিগেশন বারের উপরে)
+                if (_currentPhase == DiseasePhase.idle)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      top: 6.0,
+                      bottom: isKeyboardOpen ? 8.0 : 92.0,
+                    ),
+                    child: _buildFrostedInputCapsule(),
+                  ),
               ],
             ),
           ),
-
-          // ১. এআই ইনপুট বার উপরে তোলা: ফিক্সড বটম মেনুবারের উচ্চতা বিবেচনা করে ১১২dp ওপরে এবং কিবোর্ড খুললে কিবোর্ডের ১২dp ওপরে ফ্লোটিং
-          if (_currentPhase == DiseasePhase.idle)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: isKeyboardOpen ? 12.0 : 112.0,
-              child: SafeArea(
-                top: false,
-                bottom: !isKeyboardOpen,
-                child: _buildFrostedInputCapsule(),
-              ),
-            ),
         ],
       ),
     );

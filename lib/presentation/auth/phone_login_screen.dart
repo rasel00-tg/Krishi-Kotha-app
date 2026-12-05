@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +8,7 @@ import 'package:lottie/lottie.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/utils/bangla_number_converter.dart';
+import '../../data/models/user_model.dart';
 import '../../core/widgets/app_warning_dialog.dart';
 import '../../core/widgets/app_unified_dialog.dart';
 import '../../global_popup/global_popup.dart';
@@ -39,6 +40,8 @@ class _PhoneLoginScreenState extends State<PhoneLoginScreen> {
           .snapshots();
   // 0 = ইমেইল, 1 = নাম্বার
   int _loginTabIndex = 0;
+
+  String _toBn(String s) => BanglaNumberConverter.toBangla(s);
 
   final TextEditingController _identifierController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();

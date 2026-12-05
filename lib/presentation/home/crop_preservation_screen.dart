@@ -488,7 +488,7 @@ class _CropPreservationScreenState extends State<CropPreservationScreen> {
     if (snapshot.connectionState == ConnectionState.waiting) {
       return const Center(
         child: PremiumLoadingWidget(
-          title: 'ফসল সংরক্ষণের তথ্য লোড হচ্ছে...',
+          topic: 'ফসল সংরক্ষণের তথ্য লোড হচ্ছে...',
           subtitle: 'অনুগ্রহ করে অপেক্ষা করুন',
         ),
       );

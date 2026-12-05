@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
+import '../../core/utils/bangla_number_converter.dart';
 import '../../core/widgets/custom_app_bar.dart';
 import '../../global_popup/global_popup.dart';
 import '../../data/services/auth_service.dart';
@@ -305,8 +306,8 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                 ListTile(
                   leading: const Icon(Icons.info_outline_rounded, color: AppColors.primary),
                   title: const Text('অ্যাপ সংস্করণ', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                  subtitle: Text('কৃষি কথা – Krishi Kotha (Build $appVer)', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-                  trailing: Text('v$appVer', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMuted)),
+                  subtitle: Text('কৃষি কথা (সংস্করণ ${toBanglaDigits(appVer)})', style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                  trailing: Text('সংস্করণ ${toBanglaDigits(appVer)}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMuted)),
                 ),
               ]);
             },

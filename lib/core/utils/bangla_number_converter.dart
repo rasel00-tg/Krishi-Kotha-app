@@ -1,3 +1,12 @@
+/// গ্লোবাল ডিসপ্লে-অনলি বাংলা সংখ্যা রূপান্তর হেল্পার (০-৯)।
+/// অ্যাপের অভ্যন্তরীণ গাণিতিক হিসাব, API ও Firestore কুয়েরিতে নয়, শুধুমাত্র UI-তে ব্যবহারের জন্য।
+String toBanglaDigits(dynamic value) => BanglaNumberConverter.toBangla(value);
+
+extension BanglaDigitsExtension on Object? {
+  /// যেকোনো সংখ্যা বা স্ট্রিংয়ের ইংরেজি অঙ্ককে (0-9) বাংলা অঙ্কে (০-৯) রূপান্তর করে।
+  String get bn => BanglaNumberConverter.toBangla(this);
+}
+
 class BanglaNumberConverter {
   static const Map<String, String> _englishToBanglaDigits = {
     '0': '০',

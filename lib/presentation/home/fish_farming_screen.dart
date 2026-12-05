@@ -486,7 +486,7 @@ class _FishFarmingScreenState extends State<FishFarmingScreen> {
     if (snapshot.connectionState == ConnectionState.waiting) {
       return const Center(
         child: PremiumLoadingWidget(
-          title: 'মৎস্য চাষের তথ্য লোড হচ্ছে...',
+          topic: 'মৎস্য চাষের তথ্য লোড হচ্ছে...',
           subtitle: 'অনুগ্রহ করে অপেক্ষা করুন',
         ),
       );

@@ -135,12 +135,8 @@ class AppRootGate extends StatelessWidget {
           );
         }
 
-        // If authenticated or guest, open main screen; otherwise show phone login
-        if (auth.isAuthenticated) {
-          return const MainNavigationScreen();
-        }
-
-        return const PhoneLoginScreen();
+        // Always open MainNavigationScreen directly after Splash (no forced login gate)
+        return const MainNavigationScreen();
       },
     );
   }

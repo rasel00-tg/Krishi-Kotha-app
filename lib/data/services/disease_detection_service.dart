@@ -587,10 +587,10 @@ class DiseaseDetectionService {
         .toString()
         .trim();
 
-    final bool isNonAgri = json['is_non_agri'] == true;
+    final bool isNonAgriFlag = isNonAgri || json['is_non_agri'] == true;
     const String defaultPoliteMsg =
         "প্রিয় কৃষক ভাই, 'কৃষি কথা' অ্যাপের এই সেবাটি শুধুমাত্র আপনার ফসল, শাকসবজি, ফলমূল ও উদ্ভিদের যাবতীয় রোগবালাই শনাক্তকরণ ও কৃষি পরামর্শ প্রদানের জন্য তৈরি করা হয়েছে। অনুগ্রহ করে আপনার ফসলের কোনো সমস্যা বা আক্রান্ত পাতার ছবি ও লক্ষণ নিয়ে প্রশ্ন করুন। আমরা আপনাকে সঠিক সমাধান দিতে সদা প্রস্তুত।";
-    final String? nonAgriMsg = isNonAgri
+    final String? nonAgriMsg = isNonAgriFlag
         ? (json['non_agri_message']?.toString().isNotEmpty == true
             ? json['non_agri_message'].toString()
             : defaultPoliteMsg)

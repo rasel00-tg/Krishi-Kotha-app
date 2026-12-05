@@ -10,6 +10,7 @@ import '../../core/constants/app_strings.dart';
 import '../../data/services/firestore_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/support_provider.dart';
+import '../../providers/weather_provider.dart';
 import 'widgets/emergency_alert_banner.dart';
 import 'widgets/weather_card_widget.dart';
 import 'widgets/quick_action_grid.dart';
@@ -40,11 +41,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Map<String, dynamic>? _lastPopupData;
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _popupStream;
   late final Stream<List<NotificationModel>> _notificationStream;
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<double> _scrollOffsetNotifier = ValueNotifier<double>(0.0);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_onHomeScroll);
     _notificationStream = widget.firestoreService.getNotificationsStream(limit: 30);
     // Read Optimization: Initialize stream once in initState
     _popupStream = FirebaseFirestore.instance
@@ -53,8 +57,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         .snapshots();
   }
 
+  void _onHomeScroll() {
+    if (!_scrollController.hasClients) return;
+    final offset = _scrollController.offset.clamp(0.0, 220.0);
+    if ((_scrollOffsetNotifier.value - offset).abs() > 0.5 ||
+        (offset == 0.0 && _scrollOffsetNotifier.value != 0.0)) {
+      _scrollOffsetNotifier.value = offset;
+    }
+  }
+
   @override
   void dispose() {
+    _scrollController.removeListener(_onHomeScroll);
+    _scrollController.dispose();
+    _scrollOffsetNotifier.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -347,69 +363,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
 
-          // প্রধান স্ক্রোল ভিউ (SliverAppBar & FlexibleSpaceBar) - ৩. স্ক্রলবার সম্পূর্ণ হাইড (ScrollConfiguration)
+          // প্রধান স্ক্রোল ভিউ (CustomScrollView) - স্ক্রলবার হাইড ও স্ক্রোল-ড্রিভেন ওয়েদার ফেড-আউট
           ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
             child: CustomScrollView(
+              controller: _scrollController,
               physics: const BouncingScrollPhysics(),
               slivers: [
-                // ৪. স্মুথ স্ক্রলিং ও ফেড-আউট ইফেক্ট (SliverAppBar & FlexibleSpaceBar with Dynamic Opacity & Parallax)
-                SliverAppBar(
-                  expandedHeight: 425.0,
-                  collapsedHeight: 0,
-                  toolbarHeight: 0,
-                  pinned: false,
-                  floating: false,
-                  stretch: true,
-                  elevation: 0,
-                  backgroundColor: Colors.transparent,
-                  flexibleSpace: FlexibleSpaceBar(
-                    collapseMode: CollapseMode.parallax,
-                    background: LayoutBuilder(
-                      builder: (context, constraints) {
-                        // কার্ডটির আসল উচ্চতার (425px) সাথে নিখুঁতভাবে সিঙ্ক করা ফেড-আউট (মাঝপথে কোনো ফাঁকা জায়গা তৈরি হবে না)
-                        final double progress = (constraints.maxHeight / 425.0).clamp(0.0, 1.0);
-                        return Opacity(
-                          opacity: progress,
-                          child: SingleChildScrollView(
-                            physics: const NeverScrollableScrollPhysics(),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // ১ ও ২. ডেডিকেটেড টপবার রো (লোগো, ডাইনামিক গ্রিটিং, নোটিফিকেশন আইকন)
-                                SafeArea(
-                                  bottom: false,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                    color: const Color(0xFFF8FAF7), // ওয়েদার সেকশন ও কার্ডের ব্যাকগ্রাউন্ড কালার
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      crossAxisAlignment: CrossAxisAlignment.center,
-                                      children: [
-                                        // বাম দিকে: অ্যাপের লোগো (PNG)
-                                        _buildAppLogo(),
-
-                                        // মাঝখানে: ডাইনামিক গ্রিটিং টেক্সট ("শুভ সকাল/অপরাহ্ণ/বিকেল/রাত")
-                                        _buildDynamicGreetingBadge(),
-
-                                        // ডান দিকে: নোটিফিকেশন আইকন (Notification Bell with unread badge)
-                                        _buildNotificationButton(context),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-
-                                const SizedBox(height: 2),
-
-                                // ৩. নিচের ওয়েদার অ্যানিমেশন ও কার্ড সেকশন (একই সাথে স্মুথলি ফেড-আউট হবে)
-                                const WeatherCardWidget(),
-                              ],
+                // ১. ফিক্সড ট্রান্সপারেন্ট টপবারের জন্য উপরের সেফ স্পেসিং + স্ক্রোল-ড্রিভেন ওয়েদার কার্ড
+                SliverToBoxAdapter(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: MediaQuery.of(context).padding.top + 66),
+                      ValueListenableBuilder<double>(
+                        valueListenable: _scrollOffsetNotifier,
+                        builder: (context, offset, child) {
+                          final double opacity = (1.0 - (offset / 180.0)).clamp(0.0, 1.0);
+                          return IgnorePointer(
+                            ignoring: opacity <= 0.05,
+                            child: Opacity(
+                              opacity: opacity,
+                              child: child,
                             ),
-                          ),
-                        );
-                      },
-                    ),
+                          );
+                        },
+                        child: const WeatherCardWidget(),
+                      ),
+                    ],
                   ),
                 ),
 
@@ -436,138 +418,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
 
                     const SizedBox(height: 16),
-
-                      // ৪. চাষ ক্যালেন্ডার সেকশন (ভিউ মোর সহ ফুল পেজ নেভিগেশন)
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 16),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFF1F8F1), Colors.white],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFC8E6C9), width: 1.2),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x06000000),
-                              blurRadius: 10,
-                              offset: Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(7),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF2E7D32),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(Icons.calendar_month_rounded, color: Colors.white, size: 18),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    const Text(
-                                      'চাষ ক্যালেন্ডার',
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => const CropCalendarScreen()),
-                                    );
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: const Padding(
-                                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                                    child: Row(
-                                      children: [
-                                        Text(
-                                          'সব দেখুন',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF2E7D32),
-                                          ),
-                                        ),
-                                        SizedBox(width: 4),
-                                        Icon(Icons.arrow_forward_ios_rounded, size: 12, color: Color(0xFF2E7D32)),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'মাসভিত্তিক সঠিক ফসল রোপণ, পরিচর্যা ও ফসল কাটার সম্পূর্ণ সময়সূচি দেখুন।',
-                              style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.35),
-                            ),
-                            const SizedBox(height: 12),
-                            InkWell(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(builder: (_) => const CropCalendarScreen()),
-                                );
-                              },
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: const Color(0xFFE0EFE0)),
-                                ),
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.eco_rounded, color: Color(0xFF2E7D32), size: 18),
-                                    SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        'বৈশাখ থেকে চৈত্র - ১২ মাসের পূর্ণাঙ্গ চাষ ক্যালেন্ডার খুলুন',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF1B5E20),
-                                        ),
-                                      ),
-                                    ),
-                                    Icon(Icons.arrow_forward_rounded, color: Color(0xFF2E7D32), size: 16),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-                    ],
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
-  }
+      ),
+
+          // ২. ফিক্সড ও ক্লিন ট্রান্সপারেন্ট (PNG-স্টাইল ভাসমান) টপবার — স্ক্রোল করলেও কখনোই হারাবে না
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: Colors.transparent,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _buildAppLogo(),
+                    const SizedBox(width: 8),
+                    Flexible(child: _buildDynamicGreetingBadge()),
+                    const SizedBox(width: 8),
+                    _buildNotificationButton(context),
+                  ],
+                ),
+              ),
+            ),
+          ),
+    ],
+  ),
+);
+}
 
   // ইথারিয়াল গ্লাস স্ফিয়ার ও ভাইব্রেন্ট অ্যাকসেন্ট অর্বস আর্কিটেকচার
   Widget _buildEtherealBackgroundOrbs(BuildContext context) {

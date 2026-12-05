@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:provider/provider.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
@@ -684,7 +684,7 @@ class _IrrigationTrackerScreenState extends State<IrrigationTrackerScreen> {
           SnackBar(
             content: Text(
               'আবহাওয়া ও সেচ নির্দেশনা আপডেট সম্পন্ন! ($districtToFetch)',
-              style: const TextStyle(fontFamily: 'Hind Siliguri'),
+              style: const TextStyle(fontFamily: 'HindSiliguri'),
             ),
             backgroundColor: const Color(0xFF2E7D32),
             duration: const Duration(seconds: 3),
@@ -1043,7 +1043,7 @@ class _IrrigationTrackerScreenState extends State<IrrigationTrackerScreen> {
               SnackBar(
                 content: Text(
                   '"$cropName" সফলভাবে তালিকা থেকে মুছে ফেলা হয়েছে।',
-                  style: const TextStyle(fontFamily: 'Hind Siliguri'),
+                  style: const TextStyle(fontFamily: 'HindSiliguri'),
                 ),
                 backgroundColor: const Color(0xFF2E7D32),
                 duration: const Duration(seconds: 3),
@@ -1327,7 +1327,7 @@ class _IrrigationTrackerScreenState extends State<IrrigationTrackerScreen> {
                               fontSize: 13.5,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF1B5E20),
-                              fontFamily: 'Hind Siliguri',
+                              fontFamily: 'HindSiliguri',
                             ),
                             dropdownColor: Colors.white,
                             borderRadius: BorderRadius.circular(12),
@@ -1406,7 +1406,7 @@ class _IrrigationTrackerScreenState extends State<IrrigationTrackerScreen> {
                               fontSize: 13.5,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF1B5E20),
-                              fontFamily: 'Hind Siliguri',
+                              fontFamily: 'HindSiliguri',
                             ),
                             dropdownColor: Colors.white,
                             borderRadius: BorderRadius.circular(12),

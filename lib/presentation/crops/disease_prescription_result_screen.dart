@@ -145,7 +145,7 @@ class DiseasePrescriptionResultScreen extends StatelessWidget {
             child: Image.file(
               File(data.localImagePath!),
               width: double.infinity,
-              maxHeight: 280,
+              height: 280,
               fit: BoxFit.cover,
             ),
           ),
@@ -156,7 +156,7 @@ class DiseasePrescriptionResultScreen extends StatelessWidget {
             child: Image.network(
               data.imageUrl!,
               width: double.infinity,
-              maxHeight: 280,
+              height: 280,
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => const SizedBox(),
             ),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -380,7 +380,7 @@ class AppMenuScreen extends StatelessWidget {
               village = data['village'] ?? data['village_name'] ?? village;
               phone = data['phone'] ?? phone;
               email = data['email'] ?? email;
-              photoUrl = data['photo_url'] ?? data['photoUrl'] ?? data['image_url'];
+              photoUrl = resolveProfilePhotoUrl(data);
             }
           }
 
@@ -518,20 +518,11 @@ class AppMenuScreen extends StatelessWidget {
                       ),
                       child: ClipOval(
                         child: (photoUrl != null && photoUrl.trim().isNotEmpty)
-                            ? CachedNetworkImage(
-                                imageUrl: photoUrl.trim(),
-                                fit: BoxFit.cover,
-                                placeholder: (_, __) => Container(
-                                  color: const Color(0xFFE8F5E9),
-                                  child: const Center(
-                                    child: SizedBox(
-                                      width: 24,
-                                      height: 24,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
-                                    ),
-                                  ),
-                                ),
-                                errorWidget: (_, __, ___) => _buildFallbackAvatar(name),
+                            ? buildResolvedProfileImage(
+                                photoUrl: photoUrl.trim(),
+                                size: 84,
+                                memCacheSize: 220,
+                                fallback: _buildFallbackAvatar(name),
                               )
                             : _buildFallbackAvatar(name),
                       ),

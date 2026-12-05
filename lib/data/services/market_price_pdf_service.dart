@@ -431,7 +431,7 @@ class MarketPricePdfService {
                           ),
                           pw.SizedBox(height: 4),
                           pw.Row(
-                            crossAxisAlignment: pw.CrossAxisAlignment.baseline,
+                            crossAxisAlignment: pw.CrossAxisAlignment.end,
                             children: [
                               pw.Text(
                                 '৳ $wholesaleStr',
@@ -488,7 +488,7 @@ class MarketPricePdfService {
                           ),
                           pw.SizedBox(height: 4),
                           pw.Row(
-                            crossAxisAlignment: pw.CrossAxisAlignment.baseline,
+                            crossAxisAlignment: pw.CrossAxisAlignment.end,
                             children: [
                               pw.Text(
                                 retailStr != '০' ? '৳ $retailStr' : 'বাজারভেদে প্রযোজ্য',

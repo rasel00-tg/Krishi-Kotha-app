@@ -35,10 +35,11 @@ class GlobalPopup {
     String buttonText = 'ঠিক আছে',
     VoidCallback? onPressed,
     bool barrierDismissible = true,
+    bool useRootNavigator = true,
   }) async {
     await showDialog(
       context: context,
-      useRootNavigator: true,
+      useRootNavigator: useRootNavigator,
       barrierDismissible: barrierDismissible,
       barrierColor: Colors.black.withOpacity(0.55),
       builder: (dialogCtx) => BackdropFilter(
@@ -161,6 +162,91 @@ class GlobalPopup {
     );
   }
 
+  static Future<void> warning(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String buttonText = 'ঠিক আছে',
+    VoidCallback? onPressed,
+    bool useRootNavigator = true,
+  }) =>
+      showNotice(
+        context,
+        title: title,
+        message: message,
+        buttonText: buttonText,
+        onPressed: onPressed,
+        useRootNavigator: useRootNavigator,
+      );
+
+  static Future<void> success(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String buttonText = 'ঠিক আছে',
+    VoidCallback? onPressed,
+    bool useRootNavigator = true,
+  }) =>
+      showNotice(
+        context,
+        title: title,
+        message: message,
+        buttonText: buttonText,
+        onPressed: onPressed,
+        useRootNavigator: useRootNavigator,
+      );
+
+  static Future<void> showSuccess(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String buttonText = 'ঠিক আছে',
+    VoidCallback? onPressed,
+    bool useRootNavigator = true,
+  }) =>
+      showNotice(
+        context,
+        title: title,
+        message: message,
+        buttonText: buttonText,
+        onPressed: onPressed,
+        useRootNavigator: useRootNavigator,
+      );
+
+  static Future<void> error(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String buttonText = 'ঠিক আছে',
+    VoidCallback? onPressed,
+    bool useRootNavigator = true,
+  }) =>
+      showNotice(
+        context,
+        title: title,
+        message: message,
+        buttonText: buttonText,
+        onPressed: onPressed,
+        useRootNavigator: useRootNavigator,
+      );
+
+  static Future<void> showError(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String buttonText = 'ঠিক আছে',
+    VoidCallback? onPressed,
+    bool useRootNavigator = true,
+  }) =>
+      showNotice(
+        context,
+        title: title,
+        message: message,
+        buttonText: buttonText,
+        onPressed: onPressed,
+        useRootNavigator: useRootNavigator,
+      );
+
   /// ৩. কনফার্মেশন পপআপ (যেমন: হ্যাঁ/না বা বাতিল/নিশ্চিত করুন)
   static Future<bool?> showConfirm(
     BuildContext context, {
@@ -172,10 +258,11 @@ class GlobalPopup {
     VoidCallback? onConfirm,
     VoidCallback? onCancel,
     bool barrierDismissible = true,
+    bool useRootNavigator = true,
   }) {
     return showDialog<bool>(
       context: context,
-      useRootNavigator: true,
+      useRootNavigator: useRootNavigator,
       barrierDismissible: barrierDismissible,
       barrierColor: Colors.black.withOpacity(0.55),
       builder: (dialogCtx) => BackdropFilter(
